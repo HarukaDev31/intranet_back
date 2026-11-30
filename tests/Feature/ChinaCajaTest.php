@@ -57,6 +57,18 @@ class ChinaCajaTest extends TestCase
         $this->assertNull(DB::table('carga_consolidada_contenedor')->value('naviera'));
     }
 
+    public function test_quitar_el_bl_draft_quita_tambien_el_numero_de_bl(): void
+    {
+        $id = $this->container('COMPLETADO');
+        $this->containers()->update($id, ['bl_number' => 'MEDUQ1234567'], [], self::ACTOR);
+
+        $row = $this->containers()->update($id, ['remove_bl_draft' => true], [], self::ACTOR);
+
+        $this->assertNull($row['data']['bl_number']);
+        $this->assertNull($row['data']['bl_draft_name']);
+        $this->assertSame(['PERU'], $this->containers()->countries([1]));
+    }
+
     public function test_el_flete_vence_7_dias_antes_se_paga_una_vez_y_sale_de_pendientes(): void
     {
         $id = $this->container('COMPLETADO');
