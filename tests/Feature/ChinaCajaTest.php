@@ -89,6 +89,8 @@ class ChinaCajaTest extends TestCase
         $month = $this->cash()->month([1], '2026-11');
         $this->assertSame([], $month['late']);
         $this->assertSame(7100.0, $month['totals']['expense']);
+        $freight = collect($month['real'])->firstWhere('origin', 'Flete');
+        $this->assertStringStartsWith('Flete PERU', $freight['title']);
         $this->assertNotContains('Flete', $this->kinds());
 
         $this->containers()->cancelFreight($payment->id, self::ACTOR);

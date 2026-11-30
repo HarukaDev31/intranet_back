@@ -50,9 +50,13 @@ class ChinaCashMovements
         $out = [];
         $payments = ChinaPayment::query()->with('allocations.operation')->whereIn('organization_id', $organizationIds)
             ->whereNotNull('cashed_at')->whereBetween('cashed_at', $this->utcRange($from, $to))->get();
+        $containers = $this->containers->rows($organizationIds)->keyBy('id');
         foreach ($payments as $payment) {
+            // Como la maqueta: «Cobro OP-0001 · Consolidado #47» (sin el código del pago).
+            $operations = $payment->allocations->map(fn ($a) => $a->operation)->filter();
+            $consolidados = $operations->map(fn ($operation) => $containers->get((int) $operation->container_id)['label'] ?? null)->filter()->unique();
             $out[] = $this->row($this->chinaDate($payment->cashed_at), 'in', self::OPERATION,
-                'Cobro '.$payment->code.' · '.$payment->allocations->map(fn ($a) => $a->operation->code ?? '')->filter()->implode(', '),
+                implode(' · ', array_filter(['Cobro '.($operations->pluck('code')->filter()->unique()->implode(', ') ?: $payment->code), $consolidados->implode(', ')])),
                 $names[(int) $payment->organization_id]['name'] ?? '', (float) $payment->yuan_amount, true, 'payment', (int) $payment->id, $names[(int) $payment->organization_id]['name'] ?? null);
         }
         // Pago a proveedor es de todo el negocio (el Encargado China ve todas las solicitudes).
@@ -72,10 +76,11 @@ class ChinaCashMovements
         }
         $items = ChinaFreightPaymentItem::query()->with('payment')
             ->whereHas('payment', fn ($query) => $query->whereBetween('paid_on', [$from, $to]))->get();
-        $labels = $this->containers->rows($organizationIds)->pluck('label', 'id');
         foreach ($items as $item) {
-            $out[] = $this->row($item->payment->paid_on, 'out', self::FREIGHT, 'Flete '.($labels[(int) $item->container_id] ?? '#'.$item->container_id),
-                'USD '.number_format((float) $item->usd_amount, 2).' × TC '.$item->payment->exchange_rate, $item->usd_amount * $item->payment->exchange_rate, true, 'container', (int) $item->container_id);
+            $container = $containers->get((int) $item->container_id);
+            $out[] = $this->row($item->payment->paid_on, 'out', self::FREIGHT, $container ? $this->freightTitle($container) : 'Flete #'.$item->container_id,
+                ($container ? $this->freightDetail($container) : '') ?: 'USD '.number_format((float) $item->usd_amount, 2).' × TC '.$item->payment->exchange_rate,
+                $item->usd_amount * $item->payment->exchange_rate, true, 'container', (int) $item->container_id);
         }
         foreach (ChinaFixedCostCharge::query()->whereBetween('charged_on', [$from, $to])->get() as $charge) {
             $out[] = $this->row((string) $charge->charged_on, 'out', self::FIXED, (string) $charge->name, 'Descuento automático de fin de mes', (float) $charge->amount, true);
@@ -111,8 +116,8 @@ class ChinaCashMovements
         foreach ($containers as $container) {
             $arrival = $container['data']['arrival_on'];
             if ($arrival && !$container['freight']['paid'] && (float) $container['data']['freight_usd'] > 0) {
-                $out[] = $this->pending(ChinaCashRules::dueBeforeArrival($arrival), $today, 'out', self::FREIGHT, 'Flete '.$container['label'],
-                    $container['country'], (float) $container['data']['freight_usd'] * $rate, 'container', $container['id'], null, $arrival);
+                $out[] = $this->pending(ChinaCashRules::dueBeforeArrival($arrival), $today, 'out', self::FREIGHT, $this->freightTitle($container),
+                    $this->freightDetail($container) ?: $container['country'], (float) $container['data']['freight_usd'] * $rate, 'container', $container['id'], null, $arrival);
             }
         }
         foreach ($this->yuan->list(['bucket' => 'all', 'per_page' => 100000])->items() as $group) {
@@ -203,5 +208,29 @@ class ChinaCashMovements
             CarbonImmutable::parse($from, ChinaCashRules::TIMEZONE)->startOfDay()->utc()->toDateTimeString(),
             CarbonImmutable::parse($to, ChinaCashRules::TIMEZONE)->endOfDay()->utc()->toDateTimeString(),
         ];
+    }
+
+    /**
+     * «Flete PERU20 · 40 HQ»: país + N° de consolidado · tipo de contenedor (maqueta).
+     *
+     * @param  array<string, mixed>  $container
+     */
+    private function freightTitle(array $container): string
+    {
+        $title = 'Flete '.str_replace(' ', '', mb_strtoupper((string) $container['country'])).($container['number'] ?? '');
+
+        return implode(' · ', array_filter([$title, $container['data']['container_type'] ?? null]));
+    }
+
+    /**
+     * «COSCO · BL CSL2611043»: naviera · N° de BL (maqueta).
+     *
+     * @param  array<string, mixed>  $container
+     */
+    private function freightDetail(array $container): string
+    {
+        $bl = $container['data']['bl_number'] ?? null;
+
+        return implode(' · ', array_filter([$container['data']['shipping_line'] ?? null, $bl ? 'BL '.$bl : null]));
     }
 }
