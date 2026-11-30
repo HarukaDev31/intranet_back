@@ -49,7 +49,12 @@ return new class extends Migration
             ]);
         }
 
-        $menus = DB::table('menu')->whereIn('url_intranet_v2', self::URLS)->get(['ID_Menu', 'ID_Padre']);
+        // Carga consolidada y Pago a proveedor comparten URL con los menús de otros roles y socios:
+        // si el rol ya tiene alguno con esa URL no se le asigna otro.
+        $urls = array_values(array_filter(self::URLS, fn (string $url) => !$this->hasUrl($url)));
+        $menus = DB::table('menu')->whereIn('url_intranet_v2', $urls)
+            ->where(fn ($query) => $query->whereNull('ID_Organizacion')->orWhere('ID_Organizacion', 0)->orWhere('ID_Organizacion', 1))
+            ->get(['ID_Menu', 'ID_Padre']);
         $ids = $menus->pluck('ID_Menu')
             ->merge($menus->pluck('ID_Padre')->filter(fn ($id) => (int) $id > 0))
             ->push(DB::table('menu')->where('ID_Padre', 0)->where('No_Menu', 'Inicio')->orderBy('ID_Menu')->value('ID_Menu'))
@@ -70,6 +75,15 @@ return new class extends Migration
         }
 
         $this->clearCache();
+    }
+
+    private function hasUrl(string $url): bool
+    {
+        return DB::table('menu_acceso as ma')
+            ->join('menu as m', 'm.ID_Menu', '=', 'ma.ID_Menu')
+            ->join('grupo_usuario as gu', 'gu.ID_Grupo_Usuario', '=', 'ma.ID_Grupo_Usuario')
+            ->join('grupo as g', 'g.ID_Grupo', '=', 'gu.ID_Grupo')
+            ->where('g.No_Grupo', self::GROUP)->where('m.url_intranet_v2', $url)->exists();
     }
 
     /** Todos los miembros del grupo (un usuario puede tener una fila por organización). */
