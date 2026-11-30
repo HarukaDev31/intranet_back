@@ -125,11 +125,16 @@ class ChinaCashMovements
             $code = $group['providers']->map(fn (PagoProveedorSolicitudProveedor $p) => $p->request_code)->filter()->unique()->implode(' / ');
             $client = (string) ($group['request']->client_name ?: $group['request']->partner);
             $partner = $this->requestClient($group['request']);
+            // Armando tiene 24 h desde que el proveedor entra a la etapa 3 (ejecución de pago).
+            $due = $this->supplierDue($group['providers']);
             if ($summary['yuan_pending'] > 0) {
-                $out[] = $this->pending(null, $today, 'out', self::SUPPLIER, 'Pago a proveedores · '.$code, $client, $summary['yuan_pending'], 'request', (int) $group['request']->id, $partner);
+                $count = (int) $summary['provider_count'] - (int) $summary['paid_count'];
+                $out[] = $this->pending($due, $today, 'out', self::SUPPLIER, 'Pago a proveedores · '.$code,
+                    $client.' · '.max(1, $count).(max(1, $count) === 1 ? ' proveedor' : ' proveedores'), $summary['yuan_pending'], 'request', (int) $group['request']->id, $partner);
             }
             if ($summary['difference'] < -0.005) {
-                $out[] = $this->pending(null, $today, 'in', self::SUPPLIER, 'Ingreso esperado socio · '.$code, $client, abs($summary['difference']), 'request', (int) $group['request']->id, $partner);
+                $out[] = $this->pending($due, $today, 'in', self::SUPPLIER, 'Ingreso esperado socio · '.$code,
+                    $client.' · USD '.number_format((float) $summary['difference_usd'], 0).' por enviar', abs($summary['difference']), 'request', (int) $group['request']->id, $partner);
             }
         }
         $month = $today->format('Y-m');
@@ -139,7 +144,7 @@ class ChinaCashMovements
             $out[] = $this->pending($monthEnd, $today, 'out', self::FIXED, (string) $cost->name, 'Se descuenta el último día del mes', (float) $cost->amount);
         }
         foreach (ChinaInvestment::query()->whereNull('paid_on')->get() as $investment) {
-            $out[] = $this->pending(CarbonImmutable::parse((string) $investment->due_on), $today, 'out', self::INVESTMENT, (string) $investment->name, 'Inversión anual', (float) $investment->amount, 'investment', (int) $investment->id);
+            $out[] = $this->pending(CarbonImmutable::parse((string) $investment->due_on), $today, 'out', self::INVESTMENT, (string) $investment->name, 'Inversión anual '.substr((string) $investment->due_on, 0, 4), (float) $investment->amount, 'investment', (int) $investment->id);
         }
 
         return collect($out)->sortBy('date')->values()->all();
@@ -174,8 +179,8 @@ class ChinaCashMovements
         $days = $due === null ? null : (int) $today->diffInDays($due, false);
 
         return $this->row($date->toDateString(), $type, $origin, $title, $detail, $amount, false, $link, $linkId, $client)
-            // Atrasados: solo cobros y fletes (vencen 7 días antes del arribo).
-            + ['due_on' => $due?->toDateString(), 'arrival_on' => $arrival, 'days' => $days, 'late' => $arrival !== null && $days !== null && $days < 0];
+            // Atrasados: todo lo que pasó su fecha límite (cobros, fletes, pago a proveedores, inversiones) va a su propia tabla.
+            + ['due_on' => $due?->toDateString(), 'arrival_on' => $arrival, 'days' => $days, 'late' => $days !== null && $days < 0];
     }
 
     /** @return array<string, mixed> */
@@ -232,5 +237,19 @@ class ChinaCashMovements
         $bl = $container['data']['bl_number'] ?? null;
 
         return implode(' · ', array_filter([$container['data']['shipping_line'] ?? null, $bl ? 'BL '.$bl : null]));
+    }
+
+    /**
+     * Vence 24 h después de que el primer proveedor pendiente entró a la etapa 3 (approved_at); null si ninguno llegó aún.
+     *
+     * @param  \Illuminate\Support\Collection<int, PagoProveedorSolicitudProveedor>  $providers
+     */
+    private function supplierDue(\Illuminate\Support\Collection $providers): ?CarbonImmutable
+    {
+        $approved = $providers->map(fn (PagoProveedorSolicitudProveedor $provider) => $provider->approved_at)->filter()->min();
+
+        return $approved
+            ? CarbonImmutable::parse($approved)->setTimezone(ChinaCashRules::TIMEZONE)->addDay()->startOfDay()
+            : null;
     }
 }
