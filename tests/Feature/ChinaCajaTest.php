@@ -175,11 +175,12 @@ class ChinaCajaTest extends TestCase
         $this->assertSame([690.0, false], [$december['opening_balance'], $december['opening_editable']]);
     }
 
-    public function test_inversion_sale_en_su_fecha_y_nunca_es_atrasada(): void
+    public function test_inversion_vencida_va_a_atrasados_y_sale_en_su_fecha_al_pagarse(): void
     {
         $investment = $this->cash()->createInvestment(['name' => 'Licencias', 'amount' => 100, 'due_on' => '2026-11-05']);
         $month = $this->cash()->month([1], '2026-11');
-        $this->assertSame([[], -11], [$month['late'], $month['pending'][0]['days']]);
+        // Lo vencido tiene su propia tabla (Cobros y pagos atrasados), no queda en Por realizar.
+        $this->assertSame([[], -11, 'Inversión anual 2026'], [$month['pending'], $month['late'][0]['days'], $month['late'][0]['detail']]);
         $this->cash()->payInvestment($investment->id);
         $real = $this->cash()->month([1], '2026-11')['real'];
         $this->assertSame(['2026-11-05', 100.0], [$real[0]['date'], $real[0]['amount']]);
