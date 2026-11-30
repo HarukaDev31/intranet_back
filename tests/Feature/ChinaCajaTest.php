@@ -264,7 +264,7 @@ class ChinaCajaTest extends TestCase
 
     private function fakeUpload(): void
     {
-        $this->app->bind(ChinaContainerService::class, fn ($app) => new class($app->make(\App\Services\ChinaBilling\ChinaBillingReader::class), $app->make(\App\Services\ChinaBilling\ChinaDraftService::class)) extends ChinaContainerService {
+        $this->app->bind(ChinaContainerService::class, fn ($app) => new class($app->make(\App\Services\ChinaBilling\ChinaBillingReader::class), $app->make(\App\Services\ChinaBilling\ChinaDraftService::class), $app->make(\App\Services\ChinaCaja\ChinaBlDraftReader::class)) extends ChinaContainerService {
             public function storeFile(UploadedFile $file, string $directory, string $prefix): string
             {
                 return $directory.'/'.$prefix;
