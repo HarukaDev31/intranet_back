@@ -40,7 +40,7 @@ class ChinaContainerController extends Controller
                 ? $this->containers->rows($actor['organization_ids'])
                 : $this->containers->shipping($actor['organization_ids']);
 
-            return ChinaCajaResource::collection($rows->values())->additional(['success' => true, 'options' => $this->containers->options()])->response();
+            return ChinaCajaResource::collection($rows->values())->additional(['success' => true, 'options' => $this->containers->options() + ['countries' => $this->containers->countries($actor['organization_ids'])]])->response();
         });
     }
 

@@ -114,6 +114,10 @@ class ChinaContainerService
             if (!empty($data['remove_'.$kind])) {
                 $values[$kind.'_path'] = null;
                 $values[$kind.'_name'] = null;
+                // El N. BL sale del BL draft: si se quita el documento se quita también su número.
+                if ($kind === 'bl_draft' && !array_key_exists('bl_number', $data)) {
+                    $values['bl_number'] = null;
+                }
             }
             if (!empty($files[$kind])) {
                 $values[$kind.'_path'] = $this->storeFile($files[$kind], 'china-contenedores', $kind.'-'.$containerId);
@@ -136,11 +140,12 @@ class ChinaContainerService
                 }
             }
         });
+        // Una sola reconstrucción: CERRADO (china_cerrado_at) no cambia la fila que se devuelve.
         $this->memo = [];
-        $this->sincronizarCerrado($containerId, $this->find($containerId, $actor['organization_ids']));
-        $this->memo = [];
+        $updated = $this->find($containerId, $actor['organization_ids']);
+        $this->sincronizarCerrado($containerId, $updated);
 
-        return $this->find($containerId, $actor['organization_ids']);
+        return $updated;
     }
 
     /**
@@ -210,6 +215,18 @@ class ChinaContainerService
         $lines = $names(ChinaShippingOption::KIND_LINE)->concat(['MAERSK', 'MSC', 'COSCO', 'HAPAG-LLOYD', 'CMA CGM', 'ONE'])->unique()->sort()->values()->all();
 
         return ['lines' => $lines, 'shippers' => $names(ChinaShippingOption::KIND_SHIPPER)->all(), 'container_types' => ChinaContainerRules::CONTAINER_TYPES];
+    }
+
+    /**
+     * Países de todos los consolidados de los socios (filtro País de Estado de contenedores),
+     * aunque hoy no tengan un contenedor en la lista.
+     *
+     * @param  array<int, int>  $organizationIds
+     * @return array<int, string>
+     */
+    public function countries(array $organizationIds): array
+    {
+        return $this->rows($organizationIds)->pluck('country')->filter()->unique()->sort()->values()->all();
     }
 
     /**

@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\DB;
  */
 class ChinaPendingService
 {
+    /** «Cerrar semana 09–15 nov». */
+    private const MESES_CORTOS = [1 => 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
     public function __construct(
         private readonly ChinaContainerService $containers,
         private readonly ChinaCashService $cash,
@@ -62,8 +65,8 @@ class ChinaPendingService
 
         foreach ($this->cash->weeksToClose($today) as $week) {
             $overdue = $week['days'] > 0;
-            $add('Flujo de caja', 'Semana sin cerrar', $overdue, $overdue ? 'Vencido '.$week['days'].'d' : 'Hoy',
-                'Cerrar semana '.date('d', strtotime($week['starts_on'])).'–'.date('d/m', strtotime($week['ends_on'])),
+            $add('Flujo de caja', 'Semana sin cerrar', $overdue, $overdue ? $week['days'].'d Vencido' : 'Hoy',
+                'Cerrar semana '.date('d', strtotime($week['starts_on'])).'–'.date('d', strtotime($week['ends_on'])).' '.self::MESES_CORTOS[(int) date('n', strtotime($week['ends_on']))],
                 'Tocaba cerrar el '.(date('N', strtotime($week['due_on'])) === '1' ? 'lunes ' : '').date('d/m', strtotime($week['due_on'])).' · pantallazo + saldo', '/flujo-caja?mes='.$week['month'].'&semana='.$week['starts_on']);
         }
         foreach ($this->cash->late($organizationIds, $today) as $late) {
