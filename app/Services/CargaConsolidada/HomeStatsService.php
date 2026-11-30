@@ -34,9 +34,8 @@ class HomeStatsService
             $this->card('codes', $codigos, $conDesglosePais),
         ];
 
-        if (!$conDesglosePais) {
-            $cards[] = $this->card('warehouse', $this->sumarPorPais($orgIds, 'warehouse', false), false);
-        }
+        // Siempre va: el Encargado China la muestra (Almacén la oculta en el front).
+        $cards[] = $this->card('warehouse', $this->sumarPorPais($orgIds, 'warehouse', false), $conDesglosePais);
 
         $cards[] = $this->card('containers', $contenedores, true);
 
@@ -149,9 +148,7 @@ class HomeStatsService
             $this->card('codes', $empty, $conDesglosePais),
         ];
 
-        if (!$conDesglosePais) {
-            $cards[] = $this->card('warehouse', $empty, false);
-        }
+        $cards[] = $this->card('warehouse', $empty, $conDesglosePais);
 
         $cards[] = $this->card('containers', $empty, true);
 
