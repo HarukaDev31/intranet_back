@@ -78,6 +78,8 @@ class ChinaCajaTest extends TestCase
 
         $this->assertNotContains('Flete', $this->kinds());
         $this->assertNotContains('BL oficial', $this->kinds());
+        // Tampoco aparece en Estado de contenedores.
+        $this->assertCount(0, $this->containers()->shipping([1]));
 
         config(['china_billing.pendientes_desde' => '']);
         $this->assertContains('Flete', $this->kinds());
