@@ -69,6 +69,20 @@ class ChinaCajaTest extends TestCase
         $this->assertSame([false, '20 GP'], [$row['progress']['stages'][0]['locked'], $row['data']['container_type']]);
     }
 
+    public function test_pendientes_del_inicio_solo_desde_el_corte_de_consolidados(): void
+    {
+        config(['china_billing.pendientes_desde' => '2026-10-01']);
+        $id = $this->container('COMPLETADO');
+        DB::table('carga_consolidada_contenedor')->where('id', $id)->update(['f_cierre' => '2026-09-15']);
+        $this->containers()->update($id, ['freight_usd' => 1000, 'arrival_on' => '2026-11-20', 'sailing_on' => '2026-10-20'], [], self::ACTOR);
+
+        $this->assertNotContains('Flete', $this->kinds());
+        $this->assertNotContains('BL oficial', $this->kinds());
+
+        config(['china_billing.pendientes_desde' => '']);
+        $this->assertContains('Flete', $this->kinds());
+    }
+
     public function test_quitar_el_bl_draft_quita_tambien_el_numero_de_bl(): void
     {
         $id = $this->container('COMPLETADO');

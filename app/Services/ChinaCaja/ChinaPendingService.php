@@ -48,7 +48,11 @@ class ChinaPendingService
                 $nc->unique()->take(3)->implode(' · ').($nc->unique()->count() > 3 ? ' …' : ''), '/seguimiento-china?estado=NC', $nc->count());
         }
 
-        foreach ($rows as $row) {
+        // Carga consolidada y Contenedores: solo consolidados desde el #20-2026 (config china_billing.pendientes_desde).
+        $desde = (string) config('china_billing.pendientes_desde', '');
+        $vigente = fn (array $row): bool => $desde === '' || empty($row['closing_on']) || $row['closing_on'] >= $desde;
+
+        foreach ($rows->filter($vigente) as $row) {
             $label = $row['label'].' · '.$row['country'];
             foreach ($row['progress']['stages'] as $stage) {
                 if (!$stage['locked'] && $stage['done'] < $stage['total']) {
@@ -108,7 +112,7 @@ class ChinaPendingService
                 '/pago-proveedor/pagos-yuanes?solicitud='.$group['request']->id);
         }
 
-        foreach ($this->containers->shipping($organizationIds) as $row) {
+        foreach ($this->containers->shipping($organizationIds)->filter($vigente) as $row) {
             $status = $row['status'];
             $days = $status['days_to_arrival'];
             $arrived = $days !== null && $days < 0;
