@@ -57,6 +57,18 @@ class ChinaCajaTest extends TestCase
         $this->assertNull(DB::table('carga_consolidada_contenedor')->value('naviera'));
     }
 
+    public function test_la_reserva_se_puede_abrir_antes_de_60_cbm(): void
+    {
+        $id = $this->container('RECIBIENDO');
+        $this->supplier($id, 27);
+        $this->assertFails(fn () => $this->containers()->update($id, ['container_type' => '20 GP'], [], self::ACTOR), 'Bloqueada hasta 60 CBM');
+
+        $this->containers()->update($id, ['reservation_open' => true], [], self::ACTOR);
+        $row = $this->containers()->update($id, ['container_type' => '20 GP'], [], self::ACTOR);
+
+        $this->assertSame([false, '20 GP'], [$row['progress']['stages'][0]['locked'], $row['data']['container_type']]);
+    }
+
     public function test_quitar_el_bl_draft_quita_tambien_el_numero_de_bl(): void
     {
         $id = $this->container('COMPLETADO');
@@ -327,5 +339,6 @@ class ChinaCajaTest extends TestCase
         $make('pago_proveedor_ejecuciones', ['request_provider_id', 'installment', 'supplier_payment', 'cargo_amount', 'yuan_paid', 'executed_on']);
         (require database_path('migrations/2026_11_10_100000_create_china_billing_tables.php'))->up();
         (require database_path('migrations/2026_11_24_100000_create_china_cash_and_container_tables.php'))->up();
+        (require database_path('migrations/2026_12_01_100000_add_reservation_open_to_china_container_stages.php'))->up();
     }
 }

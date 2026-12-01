@@ -55,7 +55,7 @@ class ChinaContainerController extends Controller
                 'free_days' => ['nullable', 'string', 'max:60'], 'shipper' => ['nullable', 'string', 'max:100'],
                 'container_type' => ['nullable', Rule::in(ChinaContainerRules::CONTAINER_TYPES)],
                 'bl_consignee' => ['nullable', 'string', 'max:200'], 'bl_description' => ['nullable', 'string', 'max:255'], 'bl_number' => ['nullable', 'string', 'max:60'],
-                'list_updated' => ['sometimes', 'boolean'], 'telex' => ['sometimes', 'boolean'],
+                'list_updated' => ['sometimes', 'boolean'], 'telex' => ['sometimes', 'boolean'], 'reservation_open' => ['sometimes', 'boolean'],
                 'remove_bl_draft' => ['sometimes', 'boolean'], 'remove_bl_official' => ['sometimes', 'boolean'],
                 'bl_draft' => self::BL_DRAFT_RULE, 'bl_official' => self::FILE_RULE,
             ]);
