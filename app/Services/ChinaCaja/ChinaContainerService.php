@@ -105,7 +105,7 @@ class ChinaContainerService
             $this->guardFreight($containerId, $row, $data['freight_usd']);
             $values['freight_usd'] = $data['freight_usd'] === null || $data['freight_usd'] === '' ? null : round((float) $data['freight_usd'], 2);
         }
-        foreach (['list_updated', 'telex'] as $flag) {
+        foreach (['list_updated', 'telex', 'reservation_open'] as $flag) {
             if (array_key_exists($flag, $data)) {
                 $values[$flag] = filter_var($data[$flag], FILTER_VALIDATE_BOOLEAN);
             }
@@ -409,6 +409,7 @@ class ChinaContainerService
         $data['freight_usd'] = isset($stage->freight_usd) ? (float) $stage->freight_usd : null;
         $data['list_updated'] = (bool) ($stage->list_updated ?? false);
         $data['telex'] = (bool) ($stage->telex ?? false);
+        $data['reservation_open'] = (bool) ($stage->reservation_open ?? false);
         $data['own_reservation'] = array_filter(array_keys(ChinaContainerRules::RESERVATION), fn (string $key) => !empty($data[$key])) !== [];
         // Mientras China no los escriba se muestran los que ya puso Documentación.
         $data['sailing_on'] ??= $this->date($container->fecha_zarpe);
