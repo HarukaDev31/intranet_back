@@ -103,12 +103,14 @@ class HomeStatsService
                 ->selectRaw('UPPER(TRIM(COALESCE(pa.No_Pais, "SIN PAIS"))) as country')
                 ->selectRaw('COUNT(p.id) as value');
         } elseif ($tipo === 'warehouse') {
-            $query->join('contenedor_consolidado_cotizacion_proveedores as p', 'p.id_contenedor', '=', 'cont.id')
+            // Igual que la columna CBM (China) de Carga Consolidada Abierta: consolidados abiertos en China,
+            // proveedores de cotizaciones CONFIRMADO, sumando el CBM China. Por país.
+            $query->where('cont.estado_china', '!=', Contenedor::CONTEDOR_CERRADO)
+                ->join('contenedor_consolidado_cotizacion_proveedores as p', 'p.id_contenedor', '=', 'cont.id')
                 ->join('contenedor_consolidado_cotizacion as cc', 'cc.id', '=', 'p.id_cotizacion')
                 ->whereNull('cc.deleted_at')
-                ->whereIn('p.estados_proveedor', ['R', 'INSPECTION', 'INSPECCIONADO'])
+                ->where('cc.estado_cotizador', 'CONFIRMADO')
                 ->selectRaw('UPPER(TRIM(COALESCE(pa.No_Pais, "SIN PAIS"))) as country')
-                // Lo que está en el almacén se mide con el CBM China (el que registra el almacén), por país.
                 ->selectRaw('COALESCE(SUM(COALESCE(p.cbm_total_china, 0)), 0) as value');
         } else {
             $query->selectRaw('UPPER(TRIM(COALESCE(pa.No_Pais, "SIN PAIS"))) as country')
