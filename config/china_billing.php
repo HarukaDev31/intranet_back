@@ -9,7 +9,7 @@ return [
     'borradores_desde' => env('CHINA_BORRADORES_DESDE', '2026-09-01'),
 
     /*
-     * PRY-26-0005: pendientes del Inicio del Encargado China (Carga consolidada y Contenedores) solo desde el
+     * PRY-26-0005: Estado de contenedores y pendientes del Inicio del Encargado China (Carga consolidada y Contenedores) solo desde el
      * Consolidado #20-2026 en adelante: consolidados con f_cierre desde esta fecha (#20-2026 cierra el 16/10/2026;
      * #18, #19A y #19B cierran en septiembre). Por fecha y no por número porque cada país tiene su numeración.
      * Vacío = todos.

@@ -53,15 +53,19 @@ class ChinaContainerService
     }
 
     /**
-     * Estado de contenedores: los que ya tienen fecha de llenado o están cerrados en China.
+     * Estado de contenedores: los que ya tienen fecha de llenado o están cerrados en China, desde el
+     * Consolidado #20-2026 (config china_billing.pendientes_desde: f_cierre desde esa fecha).
      *
      * @param  array<int, int>  $organizationIds
      * @return Collection<int, array<string, mixed>>
      */
     public function shipping(array $organizationIds): Collection
     {
+        $desde = (string) config('china_billing.pendientes_desde', '');
+
         return $this->rows($organizationIds)
             ->filter(fn (array $row) => $row['data']['filling_on'] || $row['closed'])
+            ->filter(fn (array $row) => $desde === '' || empty($row['closing_on']) || $row['closing_on'] >= $desde)
             ->sortByDesc(fn (array $row) => $row['data']['filling_on'] ?: $row['closed_on'])
             ->values();
     }
