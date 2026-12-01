@@ -34,8 +34,9 @@ class LandingCursoLeadController extends Controller
         $validator = Validator::make($request->all(), [
             'nombre' => ['required', 'string', 'max:255'],
             'whatsapp' => ['required', 'string', 'max:64'],
-            'email' => ['required', 'email', 'max:255'],
-            'experiencia_importando' => ['required', 'string', 'in:si,no,poca'],
+            // CFG-26-0061: la landing de CI ya no pide correo ni experiencia (la web pública sí los envía).
+            'email' => ['nullable', 'email', 'max:255'],
+            'experiencia_importando' => ['nullable', 'string', 'in:si,no,poca'],
             'codigo_campana' => ['nullable', 'string', 'max:64'],
             'form_source' => ['nullable', 'string', 'max:64', 'in:landing_curso_v2,probusiness_pe'],
         ]);
