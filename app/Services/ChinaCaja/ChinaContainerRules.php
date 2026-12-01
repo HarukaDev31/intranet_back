@@ -16,7 +16,7 @@ class ChinaContainerRules
     /** Telex, flete y cobro: una semana antes del arribo. */
     public const DAYS_BEFORE_ARRIVAL = 7;
 
-    public const CONTAINER_TYPES = ['LCL', '20 ST', '40 NOR', '40 ST', '40 HQ'];
+    public const CONTAINER_TYPES = ['LCL', '20 GP', '20 ST', '40 NOR', '40 ST', '40 HQ'];
 
     /** @var array<string, string> */
     public const RESERVATION = [
@@ -26,14 +26,15 @@ class ChinaContainerRules
     ];
 
     /**
-     * @param  array<string, mixed>  $data  datos de la reserva; `own_reservation` = China ya escribió alguno (los heredados de Documentación no desbloquean)
+     * @param  array<string, mixed>  $data  datos de la reserva; `own_reservation` = China ya escribió alguno (los heredados de Documentación no desbloquean);
+     *                                     `reservation_open` = se abrió a mano antes de los 60 CBM
      * @return array<string, mixed>
      */
     public static function progress(array $data, float $cbm, bool $closed, bool $hasOperation, CarbonImmutable $today): array
     {
         $has = fn (string $key): bool => trim((string) ($data[$key] ?? '')) !== '' && ($key !== 'freight_usd' || (float) $data[$key] > 0);
         $missing = array_values(array_filter(self::RESERVATION, fn (string $key) => !$has($key), ARRAY_FILTER_USE_KEY));
-        $firstLocked = $cbm < self::CBM_TO_UNLOCK && empty($data['own_reservation']);
+        $firstLocked = $cbm < self::CBM_TO_UNLOCK && empty($data['own_reservation']) && empty($data['reservation_open']);
         $first = $firstLocked ? 0 : count(self::RESERVATION) - count($missing);
         $second = count(array_filter([!empty($data['list_updated']), $has('bl_consignee'), $has('bl_description')]));
         $third = count(array_filter([$hasOperation, $has('bl_draft_path'), $has('bl_number')]));

@@ -35,7 +35,7 @@ class HomeStatsService
         ];
 
         // Siempre va: el Encargado China la muestra (Almacén la oculta en el front).
-        $cards[] = $this->card('warehouse', $this->sumarPorPais($orgIds, 'warehouse', false), $conDesglosePais);
+        $cards[] = $this->card('warehouse', $this->sumarPorPais($orgIds, 'warehouse', false), true);
 
         $cards[] = $this->card('containers', $contenedores, true);
 
@@ -108,7 +108,8 @@ class HomeStatsService
                 ->whereNull('cc.deleted_at')
                 ->whereIn('p.estados_proveedor', ['R', 'INSPECTION', 'INSPECCIONADO'])
                 ->selectRaw('UPPER(TRIM(COALESCE(pa.No_Pais, "SIN PAIS"))) as country')
-                ->selectRaw('COALESCE(SUM(COALESCE(p.cbm_total, 0) + COALESCE(p.cbm_imo, 0)), 0) as value');
+                // Lo que está en el almacén se mide con el CBM China (el que registra el almacén), por país.
+                ->selectRaw('COALESCE(SUM(COALESCE(p.cbm_total_china, 0)), 0) as value');
         } else {
             $query->selectRaw('UPPER(TRIM(COALESCE(pa.No_Pais, "SIN PAIS"))) as country')
                 ->selectRaw('COUNT(cont.id) as value');
