@@ -2647,11 +2647,14 @@ class CursoController extends Controller
             $query->whereBetween('PC.Fe_Registro', [$fechaInicio, $fechaFin]);
         }
 
-        if ($campanas !== '' && $campanas !== null && $campanas != '0' && $campanas !== 'todos') {
-            $query->where('PC.ID_Campana', $campanas);
+        // CFG-26-0063: cada filtro acepta varios valores separados por coma (casillas de la barra de filtros).
+        $campanasLista = $this->valoresFiltro($campanas, ['0']);
+        if ($campanasLista !== []) {
+            $query->whereIn('PC.ID_Campana', $campanasLista);
         }
 
-        if ($estadoPago && $estadoPago != '0' && $estadoPago !== 'todos') {
+        $estadosPagoLista = $this->valoresFiltro($estadoPago, ['0']);
+        if ($estadosPagoLista !== []) {
             $query->whereRaw('(
                 CASE
                     WHEN (
@@ -2690,32 +2693,71 @@ class CursoController extends Controller
                     ) > PC.Ss_Total THEN "sobrepagado"
                     ELSE "pendiente"
                 END
-            ) = ?', [$estadoPago]);
+            ) IN ('.implode(',', array_fill(0, count($estadosPagoLista), '?')).')', $estadosPagoLista);
         }
 
-        if ($tipoCurso !== null && $tipoCurso !== '' && $tipoCurso !== 'todos') {
-            $query->where('PC.tipo_curso', $tipoCurso);
+        // tipo_curso «0» = Virtual (no es «todos»).
+        $tiposCursoLista = $this->valoresFiltro($tipoCurso, []);
+        if ($tiposCursoLista !== []) {
+            $query->whereIn('PC.tipo_curso', $tiposCursoLista);
         }
 
-        if ($estadoUsuario && $estadoUsuario !== 'todos') {
-            if ($estadoUsuario === 'pendiente') {
-                $query->whereIn('PC.Nu_Estado_Usuario_Externo', [1, 3])
-                    ->where(function ($q) {
-                        $q->whereNull('PC.send_constancia')
-                            ->orWhere('PC.send_constancia', '!=', 'SENDED');
+        $estadosUsuarioLista = $this->valoresFiltro($estadoUsuario, []);
+        if ($estadosUsuarioLista !== []) {
+            $query->where(function ($grupo) use ($estadosUsuarioLista) {
+                foreach ($estadosUsuarioLista as $valor) {
+                    $grupo->orWhere(function ($q) use ($valor) {
+                        $this->filtrarEstadoUsuario($q, $valor);
                     });
-            } elseif ($estadoUsuario === 'creado') {
-                $query->where('PC.Nu_Estado_Usuario_Externo', 2)
-                    ->where(function ($q) {
-                        $q->whereNull('PC.send_constancia')
-                            ->orWhere('PC.send_constancia', '!=', 'SENDED');
-                    });
-            } elseif ($estadoUsuario === 'constancia') {
-                $query->where(function ($q) {
-                    $q->where('PC.send_constancia', 'SENDED')
-                        ->orWhere('PC.Nu_Estado_Usuario_Externo', 4);
+                }
+            });
+        }
+    }
+
+    /**
+     * Valores de un filtro: lista separada por comas (o arreglo), sin vacíos ni «todos».
+     *
+     * @param  mixed  $valor
+     * @param  array<int, string>  $equivalentesATodos  valores que significan «sin filtro» (p. ej. '0' en campaña y pago)
+     * @return array<int, string>
+     */
+    private function valoresFiltro($valor, array $equivalentesATodos): array
+    {
+        $lista = is_array($valor) ? $valor : explode(',', (string) $valor);
+        $lista = array_map(fn ($item) => trim((string) $item), $lista);
+
+        return array_values(array_unique(array_filter(
+            $lista,
+            fn (string $item) => $item !== '' && strtolower($item) !== 'todos' && !in_array($item, $equivalentesATodos, true)
+        )));
+    }
+
+    /**
+     * Condición de un estado de usuario del curso (pendiente, creado o constancia).
+     *
+     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder  $q
+     */
+    private function filtrarEstadoUsuario($q, string $estadoUsuario): void
+    {
+        if ($estadoUsuario === 'pendiente') {
+            $q->whereIn('PC.Nu_Estado_Usuario_Externo', [1, 3])
+                ->where(function ($w) {
+                    $w->whereNull('PC.send_constancia')
+                        ->orWhere('PC.send_constancia', '!=', 'SENDED');
                 });
-            }
+        } elseif ($estadoUsuario === 'creado') {
+            $q->where('PC.Nu_Estado_Usuario_Externo', 2)
+                ->where(function ($w) {
+                    $w->whereNull('PC.send_constancia')
+                        ->orWhere('PC.send_constancia', '!=', 'SENDED');
+                });
+        } elseif ($estadoUsuario === 'constancia') {
+            $q->where(function ($w) {
+                $w->where('PC.send_constancia', 'SENDED')
+                    ->orWhere('PC.Nu_Estado_Usuario_Externo', 4);
+            });
+        } else {
+            $q->whereRaw('1 = 0');
         }
     }
 }
