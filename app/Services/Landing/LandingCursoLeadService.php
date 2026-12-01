@@ -20,8 +20,8 @@ class LandingCursoLeadService
         $payload = [
             'nombre' => $data['nombre'],
             'whatsapp' => $data['whatsapp'],
-            'email' => $data['email'],
-            'experiencia_importando' => $data['experiencia_importando'],
+            'email' => ($data['email'] ?? null) ?: null,
+            'experiencia_importando' => ($data['experiencia_importando'] ?? null) ?: null,
             'codigo_campana' => isset($data['codigo_campana'])
                 ? (trim((string) $data['codigo_campana']) ?: null)
                 : null,
