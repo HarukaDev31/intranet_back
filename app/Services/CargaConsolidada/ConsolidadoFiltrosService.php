@@ -160,8 +160,8 @@ class ConsolidadoFiltrosService
 
         return [
             'numero' => $m[1],
-            'parte' => strtoupper($m[2] ?? ''),
-            'anio' => isset($m[3]) && $m[3] !== '' ? (int) $m[3] : null,
+            'parte' => strtoupper($m[2]),
+            'anio' => isset($m[3]) ? (int) $m[3] : null,
         ];
     }
 
