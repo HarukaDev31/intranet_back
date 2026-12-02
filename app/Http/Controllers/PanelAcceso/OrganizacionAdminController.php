@@ -341,9 +341,9 @@ class OrganizacionAdminController extends Controller
 
     /**
      * GET /api/panel-acceso/organizaciones/{id}/rotulado-prueba
-     * PDF de muestra con la cabecera subida en este apartado.
+     * PDF de muestra con la cabecera subida en este apartado. ?pais=cl muestra la tarjeta de otro destino.
      */
-    public function descargarRotuladoPrueba($id)
+    public function descargarRotuladoPrueba(Request $request, $id)
     {
         if ($denegado = $this->autorizarAdmin()) {
             return $denegado;
@@ -355,7 +355,10 @@ class OrganizacionAdminController extends Controller
                 return response()->json(['success' => false, 'message' => 'Organización no encontrada'], 404);
             }
 
-            $pdf = app(RotuladoPdfService::class)->renderPrueba((int) $organizacion->getAttribute('ID_Organizacion'));
+            $pdf = app(RotuladoPdfService::class)->renderPrueba(
+                (int) $organizacion->getAttribute('ID_Organizacion'),
+                $request->query('pais')
+            );
             $slug = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $organizacion->getAttribute('No_Organizacion'));
             $nombre = 'Rotulado_prueba_' . ($slug !== '' ? $slug : $id) . '.pdf';
 

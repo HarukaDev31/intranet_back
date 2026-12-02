@@ -6,6 +6,7 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\Organizacion;
 use App\Models\Pais;
+use App\Models\PaisFlag;
 use App\Services\CalculadoraImportacion\CodeSupplierHelper;
 use App\Services\Organizacion\OrganizacionMensajeriaService;
 use Dompdf\Dompdf;
@@ -228,7 +229,7 @@ class RotuladoPdfService
      * @param int $orgId
      * @return string PDF binario
      */
-    public function renderPrueba($orgId)
+    public function renderPrueba($orgId, $iso2Destino = null)
     {
         $orgId = (int) $orgId;
         $mensajeria = app(OrganizacionMensajeriaService::class);
@@ -252,6 +253,13 @@ class RotuladoPdfService
             }
             if ($pais['iso2'] !== '') {
                 $opts['iso2'] = $pais['iso2'];
+            }
+            // Vista previa para otro destino del socio (p. ej. Genuino → Chile): ?pais=cl.
+            $destino = strtolower(trim((string) $iso2Destino));
+            if (preg_match('/^[a-z]{2}$/', $destino)) {
+                $opts['iso2'] = $destino;
+                $flag = PaisFlag::query()->whereRaw('LOWER(iso2) = ?', [$destino])->first();
+                $opts['pais_destino'] = $flag ? strtoupper(trim((string) $flag->getAttribute('nombre'))) : strtoupper($destino);
             }
             $opts['iso3'] = $this->iso3Tarjeta($orgId, $opts['iso2']);
         }
