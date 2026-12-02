@@ -290,8 +290,14 @@ class ContenedorController extends Controller
             });
         }
 
-        if ($request->filled('estado_finanzas') && strtolower((string) $request->estado_finanzas) !== 'todos') {
-            $query->where('estado_finanzas', $request->estado_finanzas);
+        // Estado Finanzas: uno o varios (`PENDIENTE,COMPLETADO` o arreglo), como el resto de la barra.
+        $estadosFinanzas = $request->input('estado_finanzas');
+        $estadosFinanzas = array_values(array_filter(
+            array_map(fn ($v) => trim((string) $v), is_array($estadosFinanzas) ? $estadosFinanzas : explode(',', (string) $estadosFinanzas)),
+            fn ($v) => $v !== '' && strtolower($v) !== 'todos'
+        ));
+        if ($estadosFinanzas !== []) {
+            $query->whereIn('estado_finanzas', $estadosFinanzas);
         }
 
         if (!($authUser instanceof Usuario)) {
