@@ -122,26 +122,12 @@ class RotuladoPdfService
             }
         }
 
-        // Genuino con consolidado a Chile: la tarjeta va sin bandera, sin la franja «CHILE», sin el nombre
-        // del país en chino y sin la fila «TO»: solo el código CHL2-GE identifica el destino.
+        // Genuino con consolidado a Chile: la tarjeta va sin bandera y sin el nombre del país en chino.
+        // La franja de color se mantiene con su alto, pero sin el texto «CHILE».
         $tarjetaChile = $tema !== null && $tema['iso2'] === 'cl';
         if ($tarjetaChile) {
             $htmlContent = (string) preg_replace('#<td class="flag-cell">.*?</td>#s', '', $htmlContent, 1);
-            // La franja queda como una línea delgada del color de la tarjeta, sin texto.
-            $htmlContent = (string) preg_replace(
-                '#<table class="banner".*?</table>#s',
-                '<table class="banner" width="100%" cellspacing="0" cellpadding="0"><tr>'
-                    . '<td style="height: 9pt; padding: 0; font-size: 1pt; line-height: 1pt;">&nbsp;</td></tr></table>',
-                $htmlContent,
-                1
-            );
-            // Tampoco va la fila «TO 目的国» (formato aprobado por Genuino).
-            $htmlContent = (string) preg_replace(
-                '#<tr>\s*<td>\s*<table class="icon-label"[^>]*>(?:(?!</table>).)*?class="col-label">TO .*?</table>\s*</td>\s*</tr>#s',
-                '',
-                $htmlContent,
-                1
-            );
+            $htmlContent = str_replace('<span class="banner-es">{{pais_banner}}</span>', '<span class="banner-es">&nbsp;</span>', $htmlContent);
         }
 
         $htmlContent = str_replace('{{cliente}}', htmlspecialchars((string) $cliente, ENT_QUOTES, 'UTF-8'), $htmlContent);
