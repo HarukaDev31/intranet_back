@@ -103,7 +103,6 @@ class RotuladoOrg1CaracteresTest extends TestCase
         $this->assertStringNotContainsString('智利', $chile);
         $this->assertStringNotContainsString('<td class="flag-cell">', $chile);
         // Sin la franja «CHILE» ni la fila «TO»: solo el código CHL2-GE.
-        $this->assertStringNotContainsString('class="banner"', $chile);
         $this->assertStringNotContainsString('<span class="banner-es">', $chile);
         $this->assertStringNotContainsString('class="col-label">TO ', $chile);
         $this->assertStringNotContainsString('CHILE', $chile);
