@@ -102,10 +102,15 @@ class RotuladoOrg1CaracteresTest extends TestCase
         $this->assertStringContainsString('#00887A', $chile);
         $this->assertStringNotContainsString('智利', $chile);
         $this->assertStringNotContainsString('<td class="flag-cell">', $chile);
-        // La franja se mantiene (mismo alto) pero sin el texto «CHILE»; el resto como antes.
-        $this->assertStringContainsString('class="banner"', $chile);
-        $this->assertStringContainsString('<span class="banner-es">&nbsp;</span>', $chile);
-        $this->assertStringContainsString('class="col-label">TO ', $chile);
+        // Formato aprobado: franja delgada sin texto, sin fila «TO» ni «CHILE», encabezado más grande.
+        $this->assertStringNotContainsString('<span class="banner-es">', $chile);
+        $this->assertStringNotContainsString('class="col-label">TO ', $chile);
+        $this->assertStringNotContainsString('CHILE', $chile);
+        $this->assertStringContainsString('font-size: 54pt', $chile);
+        $this->assertStringContainsString('.brand-num{font-size:48pt', $chile);
+        $this->assertStringContainsString('CHL2-SEME1-1', $chile);
+        $this->assertStringContainsString('class="col-label">TO ', $bolivia);
+        $this->assertStringNotContainsString('.brand-num{font-size:48pt', $bolivia);
         $this->assertStringNotContainsString('BOLIVIA', $chile);
 
         SocioOplogistics::fijarCache(array(4 => false, 9 => true));
