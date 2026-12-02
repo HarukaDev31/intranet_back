@@ -145,7 +145,15 @@ class ConsolidadoFiltrosService
         return ['anio' => $anios, 'id_pais' => $paises, 'empresa' => $empresas, 'estado_china' => $estados, 'mes' => $meses];
     }
 
-    /** Posición del mes en el calendario (SEPTIEMBRE = SETIEMBRE); los desconocidos van al final. */
+    /** Quita el prefijo con el que se muestra la carga («CARGA CONSOLIDADA #», «Consolidado #», «#»). */
+    public static function terminoCarga(string $busqueda): string
+    {
+        $termino = preg_replace('/^\s*(carga\s+consolidada|consolidado)?\s*#?\s*/iu', '', $busqueda);
+
+        return trim((string) $termino);
+    }
+
+        /** Posición del mes en el calendario (SEPTIEMBRE = SETIEMBRE); los desconocidos van al final. */
     public static function ordenMes(string $mes): int
     {
         $mes = mb_strtoupper(trim($mes));
