@@ -16,6 +16,12 @@ class ConsolidadoFiltrosService
 {
     public const CLAVES = ['anio', 'id_pais', 'empresa', 'estado_china', 'mes'];
 
+    /** Estado que se muestra: COMPLETADO con las 3 etapas de China listas (china_cerrado_at) se ve como CERRADO. */
+    public const ESTADO_MOSTRADO_SQL = "CASE WHEN china_cerrado_at IS NOT NULL THEN 'CERRADO' ELSE estado_china END";
+
+    /** Estados del filtro, en orden. */
+    public const ESTADOS = ['PENDIENTE', 'RECIBIENDO', 'COMPLETADO', 'CERRADO'];
+
     /** Meses en orden de calendario (columna `mes` del consolidado). */
     public const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 
@@ -85,7 +91,7 @@ class ConsolidadoFiltrosService
                 }),
                 'id_pais' => $query->whereIn('id_pais', array_map('intval', $valores)),
                 'empresa' => $query->whereIn(DB::raw('LOWER(TRIM(empresa))'), array_map(fn ($v) => mb_strtolower($v), $valores)),
-                'estado_china' => $query->whereIn('estado_china', $valores),
+                'estado_china' => $query->whereIn(DB::raw(self::ESTADO_MOSTRADO_SQL), $valores),
                 'mes' => $query->whereIn(DB::raw('UPPER(TRIM(mes))'), $valores),
                 default => null,
             };
@@ -130,9 +136,9 @@ class ConsolidadoFiltrosService
             ->map(fn ($r) => ['value' => (string) $r->valor, 'label' => (string) $r->valor, 'count' => (int) $r->total])
             ->values()->all();
 
-        $porEstado = $consulta('estado_china')->selectRaw('estado_china as valor, COUNT(*) as total')
-            ->groupBy('estado_china')->pluck('total', 'valor');
-        $estados = collect(['PENDIENTE', 'RECIBIENDO', 'COMPLETADO'])
+        $porEstado = $consulta('estado_china')->selectRaw(self::ESTADO_MOSTRADO_SQL . ' as valor, COUNT(*) as total')
+            ->groupBy('valor')->pluck('total', 'valor');
+        $estados = collect(self::ESTADOS)
             ->map(fn ($estado) => ['value' => $estado, 'label' => $estado, 'count' => (int) ($porEstado[$estado] ?? 0)])
             ->all();
 
