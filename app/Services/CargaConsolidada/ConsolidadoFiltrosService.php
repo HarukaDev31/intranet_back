@@ -16,6 +16,12 @@ class ConsolidadoFiltrosService
 {
     public const CLAVES = ['anio', 'id_pais', 'empresa', 'estado_china', 'mes'];
 
+    /** Estado que se muestra: COMPLETADO con las 3 etapas de China listas (china_cerrado_at) se ve como CERRADO. */
+    public const ESTADO_MOSTRADO_SQL = "CASE WHEN china_cerrado_at IS NOT NULL THEN 'CERRADO' ELSE estado_china END";
+
+    /** Estados del filtro, en orden. */
+    public const ESTADOS = ['PENDIENTE', 'RECIBIENDO', 'COMPLETADO', 'CERRADO'];
+
     /** Meses en orden de calendario (columna `mes` del consolidado). */
     public const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 
@@ -85,7 +91,7 @@ class ConsolidadoFiltrosService
                 }),
                 'id_pais' => $query->whereIn('id_pais', array_map('intval', $valores)),
                 'empresa' => $query->whereIn(DB::raw('LOWER(TRIM(empresa))'), array_map(fn ($v) => mb_strtolower($v), $valores)),
-                'estado_china' => $query->whereIn('estado_china', $valores),
+                'estado_china' => $query->whereIn(DB::raw(self::ESTADO_MOSTRADO_SQL), $valores),
                 'mes' => $query->whereIn(DB::raw('UPPER(TRIM(mes))'), $valores),
                 default => null,
             };
@@ -130,9 +136,9 @@ class ConsolidadoFiltrosService
             ->map(fn ($r) => ['value' => (string) $r->valor, 'label' => (string) $r->valor, 'count' => (int) $r->total])
             ->values()->all();
 
-        $porEstado = $consulta('estado_china')->selectRaw('estado_china as valor, COUNT(*) as total')
-            ->groupBy('estado_china')->pluck('total', 'valor');
-        $estados = collect(['PENDIENTE', 'RECIBIENDO', 'COMPLETADO'])
+        $porEstado = $consulta('estado_china')->selectRaw(self::ESTADO_MOSTRADO_SQL . ' as valor, COUNT(*) as total')
+            ->groupBy('valor')->pluck('total', 'valor');
+        $estados = collect(self::ESTADOS)
             ->map(fn ($estado) => ['value' => $estado, 'label' => $estado, 'count' => (int) ($porEstado[$estado] ?? 0)])
             ->all();
 
@@ -143,6 +149,54 @@ class ConsolidadoFiltrosService
             ->values()->all();
 
         return ['anio' => $anios, 'id_pais' => $paises, 'empresa' => $empresas, 'estado_china' => $estados, 'mes' => $meses];
+    }
+
+    /**
+     * Lee la carga tal como se muestra en la tabla («CARGA CONSOLIDADA #24-2026», «#19A-2026», «24»):
+     * en BD `carga` es el número, `parte` la letra y el año sale de `f_inicio`.
+     *
+     * @return array{numero: string, parte: string, anio: int|null}|null
+     */
+    public static function busquedaCarga(string $busqueda): ?array
+    {
+        $termino = trim((string) preg_replace('/^\s*(carga\s+consolidada|consolidado)?\s*#?\s*/iu', '', $busqueda));
+        if (! preg_match('/^0*(\d+)\s*([a-z]?)\s*(?:-\s*(\d{4}))?$/i', $termino, $m)) {
+            return null;
+        }
+
+        return [
+            'numero' => $m[1],
+            'parte' => strtoupper($m[2]),
+            'anio' => isset($m[3]) ? (int) $m[3] : null,
+        ];
+    }
+
+    /**
+     * Filtra por la carga leída con busquedaCarga() (número exacto, parte y año si vienen).
+     *
+     * @param  array{numero: string, parte: string, anio: int|null}  $carga
+     */
+    public static function whereCarga(Builder $query, array $carga): Builder
+    {
+        $numero = $carga['numero'];
+
+        return $query->where(function ($q) use ($numero, $carga) {
+            $q->where(function ($n) use ($numero, $carga) {
+                $n->where('carga', $numero)
+                    ->orWhere('carga', 'LIKE', '%-' . $numero);
+                if ($carga['parte'] !== '') {
+                    $n->orWhere('carga', $numero . $carga['parte']);
+                }
+            });
+            if ($carga['parte'] !== '') {
+                $q->where(function ($p) use ($carga) {
+                    $p->where('parte', $carga['parte'])->orWhere('carga', 'LIKE', '%' . $carga['parte']);
+                });
+            }
+            if ($carga['anio'] !== null) {
+                $q->whereYear('f_inicio', $carga['anio']);
+            }
+        });
     }
 
     /** Posición del mes en el calendario (SEPTIEMBRE = SETIEMBRE); los desconocidos van al final. */

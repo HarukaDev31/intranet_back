@@ -274,18 +274,20 @@ class ContenedorController extends Controller
             } else {
                 $query->where('estado_china', '!=', Contenedor::CONTEDOR_CERRADO);
             }
-            // Completados → filtro CERRADO (COMPLETADO con las 3 etapas completas).
-            if ($completado && strtoupper((string) $request->estado_china) === Contenedor::ESTADO_CHINA_CERRADO) {
-                $query->whereNotNull('china_cerrado_at');
-            }
+            // CERRADO (COMPLETADO con las 3 etapas de China) se filtra en ConsolidadoFiltrosService, junto con los demás estados.
         }
         $query->where('empresa', '!=', 1);
 
         if ($request->has('search') && !empty($request->search)) {
             $search = trim((string) $request->search);
-            $query->where(function ($q) use ($search) {
-                $q->where('carga', 'LIKE', "%$search%")
-                    ->orWhere('mes', 'LIKE', "%$search%")
+            // La tabla muestra «CARGA CONSOLIDADA #24-2026» (número + año de f_inicio): también se busca así.
+            $carga = ConsolidadoFiltrosService::busquedaCarga($search);
+            $query->where(function ($q) use ($search, $carga) {
+                $q->where('carga', 'LIKE', "%$search%");
+                if ($carga !== null) {
+                    $q->orWhere(fn ($c) => ConsolidadoFiltrosService::whereCarga($c, $carga));
+                }
+                $q->orWhere('mes', 'LIKE', "%$search%")
                     ->orWhere('empresa', 'LIKE', "%$search%");
             });
         }
