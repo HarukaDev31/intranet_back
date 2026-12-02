@@ -283,12 +283,14 @@ class ContenedorController extends Controller
 
         if ($request->has('search') && !empty($request->search)) {
             $search = trim((string) $request->search);
-            // La tabla muestra «CARGA CONSOLIDADA #24-2026»: se busca también solo por «24-2026».
-            $carga = ConsolidadoFiltrosService::terminoCarga($search);
+            // La tabla muestra «CARGA CONSOLIDADA #24-2026» (número + año de f_inicio): también se busca así.
+            $carga = ConsolidadoFiltrosService::busquedaCarga($search);
             $query->where(function ($q) use ($search, $carga) {
-                $q->where('carga', 'LIKE', "%$search%")
-                    ->orWhere('carga', 'LIKE', "%$carga%")
-                    ->orWhere('mes', 'LIKE', "%$search%")
+                $q->where('carga', 'LIKE', "%$search%");
+                if ($carga !== null) {
+                    $q->orWhere(fn ($c) => ConsolidadoFiltrosService::whereCarga($c, $carga));
+                }
+                $q->orWhere('mes', 'LIKE', "%$search%")
                     ->orWhere('empresa', 'LIKE', "%$search%");
             });
         }
