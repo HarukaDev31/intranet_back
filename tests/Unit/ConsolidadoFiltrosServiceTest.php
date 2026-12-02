@@ -51,11 +51,11 @@ class ConsolidadoFiltrosServiceTest extends TestCase
         $this->assertSame(99, ConsolidadoFiltros::ordenMes('X'));
     }
 
-    public function test_termino_de_carga_sin_prefijo(): void
+    public function test_lee_la_carga_como_se_muestra(): void
     {
-        $this->assertSame('24-2026', ConsolidadoFiltros::terminoCarga('CARGA CONSOLIDADA #24-2026'));
-        $this->assertSame('24-2026', ConsolidadoFiltros::terminoCarga('consolidado #24-2026'));
-        $this->assertSame('24', ConsolidadoFiltros::terminoCarga('#24'));
-        $this->assertSame('PRO MUNDO', ConsolidadoFiltros::terminoCarga('PRO MUNDO'));
+        $this->assertSame(['numero' => '24', 'parte' => '', 'anio' => 2026], ConsolidadoFiltros::busquedaCarga('CARGA CONSOLIDADA #24-2026'));
+        $this->assertSame(['numero' => '19', 'parte' => 'A', 'anio' => 2026], ConsolidadoFiltros::busquedaCarga('consolidado #19a-2026'));
+        $this->assertSame(['numero' => '24', 'parte' => '', 'anio' => null], ConsolidadoFiltros::busquedaCarga('#24'));
+        $this->assertNull(ConsolidadoFiltros::busquedaCarga('PRO MUNDO'));
     }
 }

@@ -145,15 +145,55 @@ class ConsolidadoFiltrosService
         return ['anio' => $anios, 'id_pais' => $paises, 'empresa' => $empresas, 'estado_china' => $estados, 'mes' => $meses];
     }
 
-    /** Quita el prefijo con el que se muestra la carga («CARGA CONSOLIDADA #», «Consolidado #», «#»). */
-    public static function terminoCarga(string $busqueda): string
+    /**
+     * Lee la carga tal como se muestra en la tabla («CARGA CONSOLIDADA #24-2026», «#19A-2026», «24»):
+     * en BD `carga` es el número, `parte` la letra y el año sale de `f_inicio`.
+     *
+     * @return array{numero: string, parte: string, anio: int|null}|null
+     */
+    public static function busquedaCarga(string $busqueda): ?array
     {
-        $termino = preg_replace('/^\s*(carga\s+consolidada|consolidado)?\s*#?\s*/iu', '', $busqueda);
+        $termino = trim((string) preg_replace('/^\s*(carga\s+consolidada|consolidado)?\s*#?\s*/iu', '', $busqueda));
+        if (! preg_match('/^0*(\d+)\s*([a-z]?)\s*(?:-\s*(\d{4}))?$/i', $termino, $m)) {
+            return null;
+        }
 
-        return trim((string) $termino);
+        return [
+            'numero' => $m[1],
+            'parte' => strtoupper($m[2] ?? ''),
+            'anio' => isset($m[3]) && $m[3] !== '' ? (int) $m[3] : null,
+        ];
     }
 
-        /** Posición del mes en el calendario (SEPTIEMBRE = SETIEMBRE); los desconocidos van al final. */
+    /**
+     * Filtra por la carga leída con busquedaCarga() (número exacto, parte y año si vienen).
+     *
+     * @param  array{numero: string, parte: string, anio: int|null}  $carga
+     */
+    public static function whereCarga(Builder $query, array $carga): Builder
+    {
+        $numero = $carga['numero'];
+
+        return $query->where(function ($q) use ($numero, $carga) {
+            $q->where(function ($n) use ($numero, $carga) {
+                $n->where('carga', $numero)
+                    ->orWhere('carga', 'LIKE', '%-' . $numero);
+                if ($carga['parte'] !== '') {
+                    $n->orWhere('carga', $numero . $carga['parte']);
+                }
+            });
+            if ($carga['parte'] !== '') {
+                $q->where(function ($p) use ($carga) {
+                    $p->where('parte', $carga['parte'])->orWhere('carga', 'LIKE', '%' . $carga['parte']);
+                });
+            }
+            if ($carga['anio'] !== null) {
+                $q->whereYear('f_inicio', $carga['anio']);
+            }
+        });
+    }
+
+    /** Posición del mes en el calendario (SEPTIEMBRE = SETIEMBRE); los desconocidos van al final. */
     public static function ordenMes(string $mes): int
     {
         $mes = mb_strtoupper(trim($mes));
