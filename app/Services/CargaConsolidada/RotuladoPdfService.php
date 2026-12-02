@@ -6,6 +6,7 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\Organizacion;
 use App\Models\Pais;
+use App\Models\PaisFlag;
 use App\Services\CalculadoraImportacion\CodeSupplierHelper;
 use App\Services\Organizacion\OrganizacionMensajeriaService;
 use Dompdf\Dompdf;
@@ -122,12 +123,32 @@ class RotuladoPdfService
             }
         }
 
-        // Genuino con consolidado a Chile: la tarjeta va sin bandera y sin el nombre del país en chino.
-        // La franja de color se mantiene con su alto, pero sin el texto «CHILE».
+        // Genuino con consolidado a Chile (formato aprobado): sin bandera ni nombre en chino, la franja queda
+        // como una línea delgada sin texto, sin la fila «TO» y con el encabezado más grande.
         $tarjetaChile = $tema !== null && $tema['iso2'] === 'cl';
         if ($tarjetaChile) {
+            $marcaSize = '54pt';
             $htmlContent = (string) preg_replace('#<td class="flag-cell">.*?</td>#s', '', $htmlContent, 1);
-            $htmlContent = str_replace('<span class="banner-es">{{pais_banner}}</span>', '<span class="banner-es">&nbsp;</span>', $htmlContent);
+            $htmlContent = (string) preg_replace(
+                '#<table class="banner".*?</table>#s',
+                '<table class="banner" width="100%" cellspacing="0" cellpadding="0"><tr>'
+                    . '<td style="height: 9pt; padding: 0; font-size: 1pt; line-height: 1pt;">&nbsp;</td></tr></table>',
+                $htmlContent,
+                1
+            );
+            $htmlContent = (string) preg_replace(
+                '#<tr>\s*<td>\s*<table class="icon-label"[^>]*>(?:(?!</table>).)*?class="col-label">TO .*?</table>\s*</td>\s*</tr>#s',
+                '',
+                $htmlContent,
+                1
+            );
+            $htmlContent = (string) preg_replace(
+                '#</head>#',
+                '<style>.brand-kicker{font-size:10pt;padding-top:9pt;}.brand-num{font-size:48pt;padding-bottom:9pt;}'
+                    . '.iso-cell{padding:10pt 8pt;}.socio{font-size:10pt;padding-top:6pt;}</style></head>',
+                $htmlContent,
+                1
+            );
         }
 
         $htmlContent = str_replace('{{cliente}}', htmlspecialchars((string) $cliente, ENT_QUOTES, 'UTF-8'), $htmlContent);
@@ -208,7 +229,7 @@ class RotuladoPdfService
      * @param int $orgId
      * @return string PDF binario
      */
-    public function renderPrueba($orgId)
+    public function renderPrueba($orgId, $iso2Destino = null)
     {
         $orgId = (int) $orgId;
         $mensajeria = app(OrganizacionMensajeriaService::class);
@@ -232,6 +253,13 @@ class RotuladoPdfService
             }
             if ($pais['iso2'] !== '') {
                 $opts['iso2'] = $pais['iso2'];
+            }
+            // Vista previa para otro destino del socio (p. ej. Genuino → Chile): ?pais=cl.
+            $destino = strtolower(trim((string) $iso2Destino));
+            if (preg_match('/^[a-z]{2}$/', $destino)) {
+                $opts['iso2'] = $destino;
+                $flag = PaisFlag::query()->whereRaw('LOWER(iso2) = ?', [$destino])->first();
+                $opts['pais_destino'] = $flag ? strtoupper(trim((string) $flag->getAttribute('nombre'))) : strtoupper($destino);
             }
             $opts['iso3'] = $this->iso3Tarjeta($orgId, $opts['iso2']);
         }
