@@ -122,10 +122,12 @@ class RotuladoPdfService
             }
         }
 
-        // Genuino con consolidado a Chile: la tarjeta va sin bandera y sin el nombre del país en chino.
+        // Genuino con consolidado a Chile: la tarjeta va sin bandera, sin la franja «CHILE» y sin el nombre
+        // del país en chino (el destino queda solo en el campo «TO»).
         $tarjetaChile = $tema !== null && $tema['iso2'] === 'cl';
         if ($tarjetaChile) {
-            $htmlContent = preg_replace('#<td class="flag-cell">.*?</td>#s', '', $htmlContent, 1);
+            $htmlContent = (string) preg_replace('#<td class="flag-cell">.*?</td>#s', '', $htmlContent, 1);
+            $htmlContent = (string) preg_replace('#<table class="banner".*?</table>#s', '', $htmlContent, 1);
         }
 
         $htmlContent = str_replace('{{cliente}}', htmlspecialchars((string) $cliente, ENT_QUOTES, 'UTF-8'), $htmlContent);
