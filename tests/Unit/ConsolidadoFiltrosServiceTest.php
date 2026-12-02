@@ -15,6 +15,7 @@ class ConsolidadoFiltrosServiceTest extends TestCase
             'id_pais' => '3,4',
             'empresa' => 'GENUINO',
             'estado_china' => 'todos',
+            'mes' => 'enero,Diciembre',
         ]);
 
         $this->assertSame([
@@ -22,6 +23,7 @@ class ConsolidadoFiltrosServiceTest extends TestCase
             'id_pais' => ['3', '4'],
             'empresa' => ['GENUINO'],
             'estado_china' => [],
+            'mes' => ['ENERO', 'DICIEMBRE'],
         ], ConsolidadoFiltros::seleccion($request));
     }
 
@@ -39,5 +41,13 @@ class ConsolidadoFiltrosServiceTest extends TestCase
         $seleccion = ConsolidadoFiltros::seleccion($request);
         $this->assertSame(['2025'], $seleccion['anio']);
         $this->assertSame(['X'], $seleccion['empresa']);
+    }
+
+    public function test_ordena_los_meses_por_calendario(): void
+    {
+        $this->assertSame(0, ConsolidadoFiltros::ordenMes('enero'));
+        $this->assertSame(8, ConsolidadoFiltros::ordenMes('SEPTIEMBRE'));
+        $this->assertSame(11, ConsolidadoFiltros::ordenMes(' DICIEMBRE '));
+        $this->assertSame(99, ConsolidadoFiltros::ordenMes('X'));
     }
 }
