@@ -102,9 +102,14 @@ class RotuladoOrg1CaracteresTest extends TestCase
         $this->assertStringContainsString('#00887A', $chile);
         $this->assertStringNotContainsString('智利', $chile);
         $this->assertStringNotContainsString('<td class="flag-cell">', $chile);
-        // Sin la franja «CHILE»: el país queda solo en el campo «TO».
+        // Sin la franja «CHILE» ni la fila «TO»: solo el código CHL2-GE.
         $this->assertStringNotContainsString('class="banner"', $chile);
         $this->assertStringNotContainsString('<span class="banner-es">', $chile);
+        $this->assertStringNotContainsString('class="col-label">TO ', $chile);
+        $this->assertStringNotContainsString('CHILE', $chile);
+        $this->assertStringContainsString('class="col-label">COMPANY', $chile);
+        $this->assertStringContainsString('CHL2-SEME1-1', $chile);
+        $this->assertStringContainsString('class="col-label">TO ', $bolivia);
         $this->assertStringNotContainsString('BOLIVIA', $chile);
 
         SocioOplogistics::fijarCache(array(4 => false, 9 => true));
