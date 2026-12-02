@@ -7,14 +7,17 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Filtros de año, país, empresa y estado China del listado de consolidados.
+ * Filtros de año, país, empresa, estado China y mes del listado de consolidados.
  * Cada filtro acepta varios valores (`anio[]=2026&anio[]=2027` o `anio=2026,2027`);
  * las facetas cuentan cada opción con los demás filtros aplicados.
  * El controlador solo llama a filtrar(): esto deja el listado filtrado y devuelve lo que pinta la barra.
  */
 class ConsolidadoFiltrosService
 {
-    public const CLAVES = ['anio', 'id_pais', 'empresa', 'estado_china'];
+    public const CLAVES = ['anio', 'id_pais', 'empresa', 'estado_china', 'mes'];
+
+    /** Meses en orden de calendario (columna `mes` del consolidado). */
+    public const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 
     /** Etiquetas en inglés del Almacén China → valor guardado. */
     private const ESTADOS_ALIAS = ['WAITING' => 'PENDIENTE', 'RECEIVING' => 'RECIBIENDO', 'FINISH' => 'COMPLETADO'];
@@ -54,6 +57,9 @@ class ConsolidadoFiltrosService
                 array_map(fn ($v) => trim((string) $v), $valores),
                 fn ($v) => $v !== '' && strtolower($v) !== 'todos'
             )));
+            if ($clave === 'mes') {
+                $valores = array_values(array_unique(array_map(fn ($v) => mb_strtoupper($v), $valores)));
+            }
             if ($clave === 'estado_china') {
                 $valores = array_values(array_unique(array_map(fn ($v) => self::ESTADOS_ALIAS[strtoupper($v)] ?? strtoupper($v), $valores)));
             }
@@ -80,6 +86,7 @@ class ConsolidadoFiltrosService
                 'id_pais' => $query->whereIn('id_pais', array_map('intval', $valores)),
                 'empresa' => $query->whereIn(DB::raw('LOWER(TRIM(empresa))'), array_map(fn ($v) => mb_strtolower($v), $valores)),
                 'estado_china' => $query->whereIn('estado_china', $valores),
+                'mes' => $query->whereIn(DB::raw('UPPER(TRIM(mes))'), $valores),
                 default => null,
             };
         }
@@ -129,6 +136,21 @@ class ConsolidadoFiltrosService
             ->map(fn ($estado) => ['value' => $estado, 'label' => $estado, 'count' => (int) ($porEstado[$estado] ?? 0)])
             ->all();
 
-        return ['anio' => $anios, 'id_pais' => $paises, 'empresa' => $empresas, 'estado_china' => $estados];
+        $meses = $consulta('mes')->whereNotNull('mes')->where('mes', '!=', '')
+            ->selectRaw('UPPER(TRIM(mes)) as valor, COUNT(*) as total')->groupBy('valor')->get()
+            ->map(fn ($r) => ['value' => (string) $r->valor, 'label' => (string) $r->valor, 'count' => (int) $r->total])
+            ->sortBy(fn ($m) => self::ordenMes($m['value']))
+            ->values()->all();
+
+        return ['anio' => $anios, 'id_pais' => $paises, 'empresa' => $empresas, 'estado_china' => $estados, 'mes' => $meses];
+    }
+
+    /** Posición del mes en el calendario (SEPTIEMBRE = SETIEMBRE); los desconocidos van al final. */
+    public static function ordenMes(string $mes): int
+    {
+        $mes = mb_strtoupper(trim($mes));
+        $posicion = array_search($mes === 'SEPTIEMBRE' ? 'SETIEMBRE' : $mes, self::MESES, true);
+
+        return $posicion === false ? 99 : (int) $posicion;
     }
 }
