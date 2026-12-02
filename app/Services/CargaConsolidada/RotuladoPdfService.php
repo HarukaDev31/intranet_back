@@ -127,7 +127,14 @@ class RotuladoPdfService
         $tarjetaChile = $tema !== null && $tema['iso2'] === 'cl';
         if ($tarjetaChile) {
             $htmlContent = (string) preg_replace('#<td class="flag-cell">.*?</td>#s', '', $htmlContent, 1);
-            $htmlContent = (string) preg_replace('#<table class="banner".*?</table>#s', '', $htmlContent, 1);
+            // La franja queda como una línea delgada del color de la tarjeta, sin texto.
+            $htmlContent = (string) preg_replace(
+                '#<table class="banner".*?</table>#s',
+                '<table class="banner" width="100%" cellspacing="0" cellpadding="0"><tr>'
+                    . '<td style="height: 9pt; padding: 0; font-size: 1pt; line-height: 1pt;">&nbsp;</td></tr></table>',
+                $htmlContent,
+                1
+            );
             // Tampoco va la fila «TO 目的国» (formato aprobado por Genuino).
             $htmlContent = (string) preg_replace(
                 '#<tr>\s*<td>\s*<table class="icon-label"[^>]*>(?:(?!</table>).)*?class="col-label">TO .*?</table>\s*</td>\s*</tr>#s',
