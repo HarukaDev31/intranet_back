@@ -5,7 +5,9 @@ namespace App\Http\Controllers\CargaConsolidada;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use App\Models\CargaConsolidada\Cotizacion;
+use App\Models\Usuario;
 use App\Models\CargaConsolidada\BoletinQuimicoCotizacionItem;
 use App\Models\CargaConsolidada\Pago;
 use App\Models\CargaConsolidada\PagoConcept;
@@ -2063,13 +2065,16 @@ class EntregaController extends Controller
             ],
         ]);
     }
+    /**
+     * Obtener cargas disponibles de la empresa (organización) del usuario del JWT.
+     */
     private function getCargasDisponibles()
     {
         try {
             $tablePagos = $this->table_contenedor_consolidado_cotizacion_coordinacion_pagos;
             $tableConcept = $this->table_pagos_concept;
 
-            $cargas = DB::table('carga_consolidada_contenedor as cc')
+            $query = DB::table('carga_consolidada_contenedor as cc')
                 ->select('cc.id', 'cc.carga', 'cc.f_inicio', 'cc.parte')
                 ->where('cc.empresa', '!=', '1')
                 // Solo consolidados que realmente aparecen en la tabla de delivery.
@@ -2089,8 +2094,11 @@ class EntregaController extends Controller
                                 ->where('ccp.name', 'DELIVERY');
                         });
                 })
-                ->orderByRaw('COALESCE(YEAR(cc.f_inicio), 2025) ASC, CAST(cc.carga AS UNSIGNED) ASC, cc.parte ASC')
-                ->get();
+                ->orderByRaw('COALESCE(YEAR(cc.f_inicio), 2025) ASC, CAST(cc.carga AS UNSIGNED) ASC, cc.parte ASC');
+
+            $this->aplicarOrganizacionesUsuario($query, 'cc.organizacion_id');
+
+            $cargas = $query->get();
 
             // Una sola opción por etiqueta visible (#2-2026, #19A-2026, ...).
             $opciones = [];
@@ -2122,19 +2130,22 @@ class EntregaController extends Controller
      */
     private function idsContenedoresMismaCarga(int $id)
     {
-        $ref = DB::table('carga_consolidada_contenedor')
-            ->where('id', $id)
-            ->first(['carga', 'parte', 'f_inicio']);
+        $refQuery = DB::table('carga_consolidada_contenedor')->where('id', $id);
+        $this->aplicarOrganizacionesUsuario($refQuery, 'organizacion_id');
+
+        $ref = $refQuery->first(['carga', 'parte', 'f_inicio']);
 
         if (!$ref) {
-            return [$id];
+            return [];
         }
 
         $parte = trim((string) $ref->parte);
         $anio = !empty($ref->f_inicio) ? (int) date('Y', strtotime((string) $ref->f_inicio)) : (int) date('Y');
 
-        return DB::table('carga_consolidada_contenedor')
-            ->where('carga', $ref->carga)
+        $grupo = DB::table('carga_consolidada_contenedor')->where('carga', $ref->carga);
+        $this->aplicarOrganizacionesUsuario($grupo, 'organizacion_id');
+
+        return $grupo
             ->where(function ($q) use ($parte) {
                 if ($parte === '') {
                     $q->whereNull('parte')->orWhere('parte', '');
@@ -2146,6 +2157,24 @@ class EntregaController extends Controller
             ->pluck('id')
             ->map(fn ($v) => (int) $v)
             ->all();
+    }
+
+    /**
+     * Restringe una consulta a las organizaciones del usuario autenticado (JWT).
+     * Misma regla que OrganizacionScope; las queries con DB::table() no lo aplican solas.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private function aplicarOrganizacionesUsuario($query, string $columna)
+    {
+        $usuario = Auth::guard('api')->user();
+
+        if ($usuario instanceof Usuario) {
+            $query->whereIn($columna, $usuario->organizacionesPermitidas());
+        }
+
+        return $query;
     }
 
     /**
