@@ -77,6 +77,7 @@ class PagosController extends Controller
                     'carga_consolidada_contenedor.id as id_consolidado',
                     'carga_consolidada_contenedor.carga as carga',
                     'carga_consolidada_contenedor.f_inicio as f_inicio',
+                    'carga_consolidada_contenedor.parte as contenedor_parte',
                     DB::raw('(
                         SELECT COUNT(*)
                         FROM contenedor_consolidado_cotizacion_coordinacion_pagos as ccp
@@ -149,6 +150,7 @@ class PagosController extends Controller
                       ->orWhere('contenedor_consolidado_cotizacion.documento', 'like', "%{$search}%")
                       ->orWhere('contenedor_consolidado_cotizacion.telefono', 'like', "%{$search}%")
                       ->orWhere('carga_consolidada_contenedor.carga', 'like', "%{$search}%")
+                      ->orWhereRaw("CONCAT(carga_consolidada_contenedor.carga, COALESCE(carga_consolidada_contenedor.parte, '')) LIKE ?", ["%{$search}%"])
                       ->orWhereExists(function ($subQuery) use ($search) {
                           // Buscar adelantos por monto o referencia
                           $subQuery->select(DB::raw(1))
@@ -291,7 +293,7 @@ class PagosController extends Controller
 
                 $pagosDetalle = $this->procesarPagosDetalle($cotizacion->pagos_details);
 
-                $anio = $cotizacion->f_inicio ? date('Y', strtotime($cotizacion->f_inicio)) : date('Y');
+                $cargaDisplay = \App\Support\CargaConsolidada\CargaLabel::format($cotizacion->carga, $cotizacion->f_inicio, $cotizacion->contenedor_parte ?? null);
                 $data[] = [
                     'id' => $cotizacion->id,
                     'id_consolidado' => $cotizacion->id_consolidado,
@@ -302,7 +304,8 @@ class PagosController extends Controller
                     'telefono' => $cotizacion->telefono,
                     'tipo' => "Consolidado",
                     'carga' => $cotizacion->carga,
-                    'carga_display' => '#' . $cotizacion->carga . ' - ' . $anio,
+                    'parte' => $cotizacion->contenedor_parte,
+                    'carga_display' => '#' . $cargaDisplay,
                     'estado_pago' => $estadoPago,
                     'monto_a_pagar' => $aPagar,
                     'monto_a_pagar_formateado' => number_format($aPagar, 2, '.', ''),
@@ -675,16 +678,16 @@ class PagosController extends Controller
     {
         try {
             $cargas = DB::table('carga_consolidada_contenedor as cc')
-                ->select('cc.id', 'cc.carga', 'cc.f_inicio')
+                ->select('cc.id', 'cc.carga', 'cc.f_inicio', 'cc.parte')
                 ->where('cc.empresa', '!=', '1')
-                ->orderByRaw('COALESCE(YEAR(cc.f_inicio), 2025) ASC, CAST(cc.carga AS UNSIGNED) ASC')
+                ->orderByRaw('COALESCE(YEAR(cc.f_inicio), 2025) ASC, CAST(cc.carga AS UNSIGNED) ASC, cc.parte ASC')
                 ->get();
 
             $cargas = $cargas->map(function ($c) {
-                $anio = $c->f_inicio ? date('Y', strtotime($c->f_inicio)) : '2025';
+                $label = \App\Support\CargaConsolidada\CargaLabel::format($c->carga, $c->f_inicio, $c->parte ?? null);
                 return [
                     'value' => (string) $c->id,
-                    'label' => '#' . $c->carga . ' - ' . $anio,
+                    'label' => '#' . $label,
                 ];
             });
 

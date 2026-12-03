@@ -1808,6 +1808,7 @@ class EntregaController extends Controller
             ->select(
                 'C.*',
                 'CC.*',
+                'C.parte as contenedor_parte',
                 DB::raw($this->sqlCaseEntregaLabel() . ' as entrega'),
                 // Si L.id no es nulo, usar final_destination_district, si no, usar id_district con join a distrito
                 DB::raw("CASE WHEN L.id IS NOT NULL THEN L.final_destination_district ELSE DIST.No_Distrito END as ciudad"),
@@ -2017,8 +2018,8 @@ class EntregaController extends Controller
             }
             // Reemplazar "fecha" por la última fecha de pago DELIVERY
             $item->fecha = $item->last_delivery_payment_date ?? $item->fecha;
-            $anio = !empty($item->f_inicio) ? date('Y', strtotime($item->f_inicio)) : date('Y');
-            $item->carga_display = '#' . $item->carga . ' - ' . $anio;
+            $cargaLabel = \App\Support\CargaConsolidada\CargaLabel::format($item->carga, $item->f_inicio ?? null, $item->contenedor_parte ?? null);
+            $item->carga_display = '#' . $cargaLabel;
 
             $item->delivery_servicios = [];
             if (isset($item->delivery_servicios_json) && $item->delivery_servicios_json !== null) {
@@ -2064,20 +2065,16 @@ class EntregaController extends Controller
     {
         try {
             $cargas = DB::table('carga_consolidada_contenedor as cc')
-                ->select('cc.id', 'cc.carga', 'cc.f_inicio')
+                ->select('cc.id', 'cc.carga', 'cc.f_inicio', 'cc.parte')
                 ->distinct()
                 ->where('cc.empresa', '!=', '1')
-                ->orderBy('cc.carga')
+                ->orderByRaw('CAST(cc.carga AS UNSIGNED) ASC, cc.parte ASC, COALESCE(YEAR(cc.f_inicio), 2025) ASC')
                 ->get();
-            //carga is string number order by number
-            $cargas = $cargas->sortBy(function ($carga) {
-                return (int) $carga->carga;
-            });
             return $cargas->values()->map(function ($carga) {
-                $anio = $carga->f_inicio ? date('Y', strtotime($carga->f_inicio)) : date('Y');
+                $label = \App\Support\CargaConsolidada\CargaLabel::format($carga->carga, $carga->f_inicio ?? null, $carga->parte ?? null);
                 return [
                     'value' => (string) $carga->id,
-                    'label' => '#' . $carga->carga . ' - ' . $anio,
+                    'label' => '#' . $label,
                 ];
             });
         } catch (\Exception $e) {
