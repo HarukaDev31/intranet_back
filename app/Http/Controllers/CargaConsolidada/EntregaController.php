@@ -5,7 +5,9 @@ namespace App\Http\Controllers\CargaConsolidada;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use App\Models\CargaConsolidada\Cotizacion;
+use App\Models\Usuario;
 use App\Models\CargaConsolidada\BoletinQuimicoCotizacionItem;
 use App\Models\CargaConsolidada\Pago;
 use App\Models\CargaConsolidada\PagoConcept;
@@ -1808,6 +1810,7 @@ class EntregaController extends Controller
             ->select(
                 'C.*',
                 'CC.*',
+                'C.parte as contenedor_parte',
                 DB::raw($this->sqlCaseEntregaLabel() . ' as entrega'),
                 // Si L.id no es nulo, usar final_destination_district, si no, usar id_district con join a distrito
                 DB::raw("CASE WHEN L.id IS NOT NULL THEN L.final_destination_district ELSE DIST.No_Distrito END as ciudad"),
@@ -1966,9 +1969,11 @@ class EntregaController extends Controller
             }
         }
 
-        // Filtro por contenedor (id único; en front value = id del contenedor)
+        // Filtro por contenedor: se expande a todos los contenedores con la misma
+        // etiqueta visible (carga + parte + año) para no ocultar filas cuando el
+        // mismo número de carga existe en otra empresa.
         if ($request->has('carga') && $request->carga && $request->carga != 'todos') {
-            $query->where('C.id', $request->carga);
+            $query->whereIn('C.id', $this->idsContenedoresMismaCarga((int) $request->carga));
         }
 
         // Filtro por rango de fechas
@@ -2017,8 +2022,8 @@ class EntregaController extends Controller
             }
             // Reemplazar "fecha" por la última fecha de pago DELIVERY
             $item->fecha = $item->last_delivery_payment_date ?? $item->fecha;
-            $anio = !empty($item->f_inicio) ? date('Y', strtotime($item->f_inicio)) : date('Y');
-            $item->carga_display = '#' . $item->carga . ' - ' . $anio;
+            $cargaLabel = \App\Support\CargaConsolidada\CargaLabel::format($item->carga, $item->f_inicio ?? null, $item->contenedor_parte ?? null);
+            $item->carga_display = '#' . $cargaLabel;
 
             $item->delivery_servicios = [];
             if (isset($item->delivery_servicios_json) && $item->delivery_servicios_json !== null) {
@@ -2060,30 +2065,116 @@ class EntregaController extends Controller
             ],
         ]);
     }
+    /**
+     * Obtener cargas disponibles de la empresa (organización) del usuario del JWT.
+     */
     private function getCargasDisponibles()
     {
         try {
-            $cargas = DB::table('carga_consolidada_contenedor as cc')
-                ->select('cc.id', 'cc.carga', 'cc.f_inicio')
-                ->distinct()
+            $tablePagos = $this->table_contenedor_consolidado_cotizacion_coordinacion_pagos;
+            $tableConcept = $this->table_pagos_concept;
+
+            $query = DB::table('carga_consolidada_contenedor as cc')
+                ->select('cc.id', 'cc.carga', 'cc.f_inicio', 'cc.parte')
                 ->where('cc.empresa', '!=', '1')
-                ->orderBy('cc.carga')
-                ->get();
-            //carga is string number order by number
-            $cargas = $cargas->sortBy(function ($carga) {
-                return (int) $carga->carga;
-            });
-            return $cargas->values()->map(function ($carga) {
-                $anio = $carga->f_inicio ? date('Y', strtotime($carga->f_inicio)) : date('Y');
-                return [
+                // Solo consolidados que realmente aparecen en la tabla de delivery.
+                ->whereExists(function ($q) use ($tablePagos, $tableConcept) {
+                    $q->select(DB::raw(1))
+                        ->from('contenedor_consolidado_cotizacion as cot')
+                        ->whereColumn('cot.id_contenedor', 'cc.id')
+                        ->whereNull('cot.deleted_at')
+                        ->whereNotNull('cot.estado_cliente')
+                        ->whereNull('cot.id_cliente_importacion')
+                        ->where('cot.estado_cotizador', 'CONFIRMADO')
+                        ->whereExists(function ($p) use ($tablePagos, $tableConcept) {
+                            $p->select(DB::raw(1))
+                                ->from("{$tablePagos} as cccp")
+                                ->join("{$tableConcept} as ccp", 'cccp.id_concept', '=', 'ccp.id')
+                                ->whereColumn('cccp.id_cotizacion', 'cot.id')
+                                ->where('ccp.name', 'DELIVERY');
+                        });
+                })
+                ->orderByRaw('COALESCE(YEAR(cc.f_inicio), 2025) ASC, CAST(cc.carga AS UNSIGNED) ASC, cc.parte ASC');
+
+            $this->aplicarOrganizacionesUsuario($query, 'cc.organizacion_id');
+
+            $cargas = $query->get();
+
+            // Una sola opción por etiqueta visible (#2-2026, #19A-2026, ...).
+            $opciones = [];
+            foreach ($cargas as $carga) {
+                $label = '#' . \App\Support\CargaConsolidada\CargaLabel::format($carga->carga, $carga->f_inicio ?? null, $carga->parte ?? null);
+                if (isset($opciones[$label])) {
+                    continue;
+                }
+                $opciones[$label] = [
                     'value' => (string) $carga->id,
-                    'label' => '#' . $carga->carga . ' - ' . $anio,
+                    'label' => $label,
                 ];
-            });
+            }
+
+            return array_values($opciones);
         } catch (\Exception $e) {
             Log::error('Error en getCargasDisponibles: ' . $e->getMessage());
-            return collect();
+            return [];
         }
+    }
+
+    /**
+     * Ids de contenedores que comparten la misma etiqueta visible de carga
+     * (número + parte + año). El filtro por id se expande con esto para que
+     * "#2-2026" devuelva el consolidado completo aunque el número se repita
+     * entre empresas.
+     *
+     * @return array<int, int>
+     */
+    private function idsContenedoresMismaCarga(int $id)
+    {
+        $refQuery = DB::table('carga_consolidada_contenedor')->where('id', $id);
+        $this->aplicarOrganizacionesUsuario($refQuery, 'organizacion_id');
+
+        $ref = $refQuery->first(['carga', 'parte', 'f_inicio']);
+
+        if (!$ref) {
+            return [];
+        }
+
+        $parte = trim((string) $ref->parte);
+        $anio = !empty($ref->f_inicio) ? (int) date('Y', strtotime((string) $ref->f_inicio)) : (int) date('Y');
+
+        $grupo = DB::table('carga_consolidada_contenedor')->where('carga', $ref->carga);
+        $this->aplicarOrganizacionesUsuario($grupo, 'organizacion_id');
+
+        return $grupo
+            ->where(function ($q) use ($parte) {
+                if ($parte === '') {
+                    $q->whereNull('parte')->orWhere('parte', '');
+                } else {
+                    $q->where('parte', $parte);
+                }
+            })
+            ->whereRaw('COALESCE(YEAR(f_inicio), ?) = ?', [$anio, $anio])
+            ->pluck('id')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+    }
+
+    /**
+     * Restringe una consulta a las organizaciones del usuario autenticado (JWT).
+     * Misma regla que OrganizacionScope; las queries con DB::table() no lo aplican solas.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private function aplicarOrganizacionesUsuario($query, string $columna)
+    {
+        $usuario = Auth::guard('api')->user();
+
+        if ($usuario instanceof Usuario) {
+            $query->whereIn($columna, $usuario->organizacionesPermitidas());
+        }
+
+        return $query;
     }
 
     /**
