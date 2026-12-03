@@ -293,7 +293,8 @@ class PagosController extends Controller
 
                 $pagosDetalle = $this->procesarPagosDetalle($cotizacion->pagos_details);
 
-                $cargaDisplay = \App\Support\CargaConsolidada\CargaLabel::format($cotizacion->carga, $cotizacion->f_inicio, $cotizacion->contenedor_parte ?? null);
+                $parte = $cotizacion->getAttribute('contenedor_parte');
+                $cargaDisplay = \App\Support\CargaConsolidada\CargaLabel::format($cotizacion->carga, $cotizacion->f_inicio, $parte);
                 $data[] = [
                     'id' => $cotizacion->id,
                     'id_consolidado' => $cotizacion->id_consolidado,
@@ -304,7 +305,7 @@ class PagosController extends Controller
                     'telefono' => $cotizacion->telefono,
                     'tipo' => "Consolidado",
                     'carga' => $cotizacion->carga,
-                    'parte' => $cotizacion->contenedor_parte,
+                    'parte' => $parte,
                     'carga_display' => '#' . $cargaDisplay,
                     'estado_pago' => $estadoPago,
                     'monto_a_pagar' => $aPagar,
