@@ -31,6 +31,12 @@ class YuanPagoResource extends JsonResource
         }
         $status = $yuan->statusOf($provider);
         $manual = $provider->solicitud?->origin === \App\Models\PagoProveedor\PagoProveedorSolicitud::ORIGIN_MANUAL;
+        // Pago que se gestiona (30% / 70%), su porcentaje y lo que queda por pagar del proveedor.
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $payments = is_array($summary['pagos_proveedor'] ?? null) ? array_values($summary['pagos_proveedor']) : [];
+        $payment = $payments[max(0, (int) $provider->current_payment - 1)] ?? [];
+        $percentage = (float) ($payment['porcentaje'] ?? 100);
+        $totalYuan = $yuan->totalYuan($provider);
 
         return [
             'provider_id' => $provider->id,
@@ -48,6 +54,10 @@ class YuanPagoResource extends JsonResource
             'partner' => \App\Models\PagoProveedor\PagoProveedorSolicitud::partnerLabel($provider->solicitud?->partner),
             'manual' => $manual,
             'payment_mode' => $provider->supplier_payment_mode,
+            'payment_percentage' => round($percentage, 2),
+            'payment_percentages' => array_map(fn (array $row) => round((float) ($row['porcentaje'] ?? 100), 2), $payments),
+            'payment_total_yuan' => $totalYuan,
+            'pending_yuan' => $yuan->pendingYuan($provider),
             'usd_amount' => $quote['usd'],
             'quoted_rate' => $quote['quoted_rate'],
             'yuan_amount' => $quote['quoted_yuan'],
@@ -66,9 +76,7 @@ class YuanPagoResource extends JsonResource
             'receipt_name' => $execution?->receipt_name,
             'paid_on' => $execution?->executed_on?->toDateString(),
             'current_payment' => (int) $provider->current_payment,
-            'supplier_payments' => is_array($provider->summary_json['pagos_proveedor'] ?? null)
-                ? count($provider->summary_json['pagos_proveedor'])
-                : 1,
+            'supplier_payments' => $payments !== [] ? count($payments) : 1,
             'can_register' => $status === 'pendiente',
             'can_observe' => $status === 'pendiente',
             'can_undo' => $yuan->canUndo($provider),
