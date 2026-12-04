@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls \"/c/Program Files/Android/Android Studio\" 2>&1 | head -20; echo \"---\"; find \"/c/Program Files/Android/Android Studio/plugins/gradle\" -maxdepth 3 -iname \"gradle-*\" 2>&1 | head -10; echo \"---gradle cache---\"; ls \"/c/Users/Lenovo/.gradle/wrapper/dists\" 2>&1)",
+      "Read(//c/Program Files/Android/Android Studio/**)",
+      "Read(//c/Program Files/Android/Android Studio/plugins/gradle/**)",
+      "Read(//c/Users/Lenovo/.gradle/wrapper/dists/**)",
+      "Bash(find \"/c/Users/Lenovo/.gradle/wrapper/dists/gradle-8.14.3-bin\" -maxdepth 2 -type d 2>&1)",
+      "Read(//c/Users/Lenovo/.gradle/wrapper/dists/gradle-8.14.3-bin/**)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\\\\n\" --max-time 10 https://dl.google.com/dl/android/maven2/master-index.xml)",
+      "Bash(grep -n \"^e: \\\\|error:\" /tmp/gradle_out2.log | head -80)",
+      "Read(//tmp/**)",
+      "Bash(grep -n \"retrofit2-kotlinx-serialization-converter\\\\|jakewharton\" /tmp/gradle_out2.log | head -20)",
+      "Bash(find \"/c/Users/Lenovo/.gradle/caches/modules-2/files-2.1/com.jakewharton.retrofit\" -maxdepth 3 2>&1)",
+      "Read(//c/Users/Lenovo/.gradle/caches/modules-2/files-2.1/com.jakewharton.retrofit/**)",
+      "Bash(JAR=$\\(find \"/c/Users/Lenovo/.gradle/caches/modules-2/files-2.1/com.jakewharton.retrofit/retrofit2-kotlinx-serialization-converter/1.0.0\" -name \"*.jar\" 2>/dev/null\\); echo \"Found: $JAR\")",
+      "Read(//c/Users/Lenovo/.gradle/caches/modules-2/files-2.1/com.jakewharton.retrofit/retrofit2-kotlinx-serialization-converter/1.0.0/**)",
+      "Bash(export JAVA_HOME=\"/c/Program Files/Microsoft/jdk-17.0.18.8-hotspot\")",
+      "Bash('/c/Program Files/Microsoft/jdk-17.0.18.8-hotspot/bin/jar' tf /c/Users/Lenovo/.gradle/caches/modules-2/files-2.1/com.jakewharton.retrofit/retrofit2-kotlinx-serialization-converter/1.0.0/99f70a2daf3256f048893c79a2b795f476f1789f/retrofit2-kotlinx-serialization-converter-1.0.0.jar)",
+      "Bash(find \"/c/Users/Lenovo/Desktop/Proyectos/Probusiness/intranet_android/app/build/outputs/apk\" -name \"*.apk\" 2>&1; echo \"---warnings---\"; grep -n \"^w: \\\\|warning:\" /tmp/gradle_out4.log | head -30)",
+      "Bash(cd \"/c/Users/Lenovo/Desktop/Proyectos/Probusiness/intranet_android\")",
+      "Bash(export ANDROID_HOME=\"/c/Users/Lenovo/AppData/Local/Android/Sdk\")",
+      "Bash(cmd //c gradlew.bat --version)",
+      "Bash(cmd //c \"cd /d C:\\\\Users\\\\Lenovo\\\\Desktop\\\\Proyectos\\\\Probusiness\\\\intranet_android && gradlew.bat --version\")",
+      "PowerShell($env:JAVA_HOME = \"C:\\\\Program Files\\\\Microsoft\\\\jdk-17.0.18.8-hotspot\"; $env:ANDROID_HOME = \"C:\\\\Users\\\\Lenovo\\\\AppData\\\\Local\\\\Android\\\\Sdk\"; Set-Location \"C:\\\\Users\\\\Lenovo\\\\Desktop\\\\Proyectos\\\\Probusiness\\\\intranet_android\"; .\\\\gradlew.bat --version)",
+      "PowerShell($env:JAVA_HOME = \"C:\\\\Program Files\\\\Microsoft\\\\jdk-17.0.18.8-hotspot\"; $env:ANDROID_HOME = \"C:\\\\Users\\\\Lenovo\\\\AppData\\\\Local\\\\Android\\\\Sdk\"; Set-Location \"C:\\\\Users\\\\Lenovo\\\\Desktop\\\\Proyectos\\\\Probusiness\\\\intranet_android\"; .\\\\gradlew.bat :app:assembleDebug 2>&1 | Select-String -Pattern \"BUILD SUCCESSFUL|BUILD FAILED|error:\")"
+    ]
+  }
+}

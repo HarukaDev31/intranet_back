@@ -1404,9 +1404,11 @@ class ContenedorController extends Controller
         $cargas = Contenedor::with('tcYuan')
             ->leftJoin('pais_flags as pf', 'pf.id_pais', '=', 'carga_consolidada_contenedor.id_pais')
             ->whereRaw('carga_consolidada_contenedor.empresa != ?', [1])
-            ->whereYear('carga_consolidada_contenedor.f_inicio', $year)
             ->where(function($query) use ($year){
+                //where year  in year or year -1 or year +1
                 $query->whereYear('carga_consolidada_contenedor.f_inicio', $year)
+                    ->orWhereYear('carga_consolidada_contenedor.f_inicio', $year - 1)
+                    ->orWhereYear('carga_consolidada_contenedor.f_inicio', $year + 1)
                     ->orWhereNull('carga_consolidada_contenedor.f_inicio');
             })
             ->whereRaw('carga_consolidada_contenedor.estado_china != ?', [Contenedor::CONTEDOR_CERRADO])

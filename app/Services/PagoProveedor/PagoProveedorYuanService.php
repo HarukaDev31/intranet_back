@@ -855,11 +855,43 @@ class PagoProveedorYuanService
         $solicitud = $provider->solicitud;
         $rate = $solicitud === null ? 0.0 : (float) ($solicitud->exchange_rate ?? 0);
 
+        // Pago fraccionado al proveedor (p. ej. 30/70): cada pago lleva su parte del valor en yuanes de Ventas.
+        $yuan = isset($summary['rmb'])
+            ? self::yuanDelPago((float) $summary['rmb'], $payments, (int) $provider->current_payment)
+            : round($usd * $rate, 2);
+
         return [
             'usd' => round($usd, 2),
             'quoted_rate' => round($rate, 4),
-            'quoted_yuan' => isset($summary['rmb']) ? round((float) $summary['rmb'], 2) : round($usd * $rate, 2),
+            'quoted_yuan' => $yuan,
         ];
+    }
+
+    /**
+     * Parte en yuanes del pago N al proveedor. Un solo pago = el total; fraccionado = el porcentaje del 1.er pago
+     * y el resto para el 2.º, así ambos suman exactamente el valor que digitó Ventas.
+     *
+     * @param  array<int, mixed>  $payments  summary_json['pagos_proveedor'] (cada uno con `porcentaje` y/o `carga`)
+     */
+    public static function yuanDelPago(float $totalYuan, array $payments, int $paymentNumber): float
+    {
+        $total = round($totalYuan, 2);
+        if (count($payments) < 2) {
+            return $total;
+        }
+        $first = is_array($payments[0] ?? null) ? $payments[0] : [];
+        if (isset($first['porcentaje'])) {
+            $share = (float) $first['porcentaje'] / 100;
+        } else {
+            $cargas = 0.0;
+            foreach ($payments as $payment) {
+                $cargas += is_array($payment) ? (float) ($payment['carga'] ?? 0) : 0.0;
+            }
+            $share = $cargas > 0 ? (float) ($first['carga'] ?? 0) / $cargas : 1.0;
+        }
+        $firstYuan = round($total * $share, 2);
+
+        return $paymentNumber <= 1 ? $firstYuan : round($total - $firstYuan, 2);
     }
 
     public function classify(float $differenceUsd): string
