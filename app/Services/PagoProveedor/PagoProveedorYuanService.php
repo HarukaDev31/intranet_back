@@ -1043,7 +1043,7 @@ class PagoProveedorYuanService
         );
     }
 
-    private function totalYuan(PagoProveedorSolicitudProveedor $provider): float
+    public function totalYuan(PagoProveedorSolicitudProveedor $provider): float
     {
         $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
         if (isset($summary['rmb'])) {
@@ -1056,7 +1056,7 @@ class PagoProveedorYuanService
     /**
      * Lo que falta pagar de este proveedor, contando las cuotas o pagos que aún no se ejecutan.
      */
-    private function pendingYuan(PagoProveedorSolicitudProveedor $provider): float
+    public function pendingYuan(PagoProveedorSolicitudProveedor $provider): float
     {
         if (in_array($provider->status, [PagoProveedorSolicitudProveedor::STATUS_COMPLETED, PagoProveedorSolicitudProveedor::STATUS_CANCELLED], true)) {
             return 0.0;
