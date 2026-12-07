@@ -22,7 +22,7 @@ class ChinaContainerRules
     public const RESERVATION = [
         'container_type' => 'Tipo de contenedor', 'shipper' => 'Shipping', 'freight_usd' => 'Precio flete',
         'filling_on' => 'Fecha de llenado', 'sailing_on' => 'Fecha de zarpe', 'arrival_on' => 'Fecha de llegada',
-        'shipping_line' => 'Línea', 'destination_port' => 'Puerto destino', 'free_days' => 'Sobrestadía',
+        'shipping_line' => 'Línea', 'free_days' => 'Sobrestadía',
     ];
 
     /**
