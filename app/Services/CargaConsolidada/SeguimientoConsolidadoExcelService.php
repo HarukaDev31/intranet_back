@@ -62,7 +62,7 @@ class SeguimientoConsolidadoExcelService
     ];
 
     /** estados_proveedor que van al bloque CONTACTAR CON URGENCIA. */
-    private const ESTADOS_URGENCIA_CHINA = ['NC', 'WAIT', 'NP'];
+    private const ESTADOS_URGENCIA_CHINA = ['NC', 'WAIT', 'NP', 'WN', 'NR'];
 
     /** @var CotizacionExportService */
     private $cotizacionExportService;
@@ -215,7 +215,7 @@ class SeguimientoConsolidadoExcelService
         $this->writeConfigSection(
             $sheet,
             $configRow,
-            'Seguimiento consolidado — CONTACTAR sin freeze; URGENCIA: estados_proveedor NC / WAIT / NP'
+            'Seguimiento consolidado — CONTACTAR sin freeze; URGENCIA: estados_proveedor NC / WAIT / NP / WN / NR'
         );
 
         $this->writeTableTitle($sheet, self::COL_YIWU, $titleRow, 'CARGA EN YIWU', self::COLOR_YIWU, self::TABLE_WIDTH_YIWU);
@@ -392,7 +392,7 @@ class SeguimientoConsolidadoExcelService
                 $contactar[] = $row;
             }
 
-            // URGENCIA: solo NC / WAIT / NP en estados_proveedor (fuera de YIWU).
+            // URGENCIA: solo NC / WAIT / NP / WN / NR en estados_proveedor (fuera de YIWU).
             if (!$enYiwu && in_array($estadoChina, self::ESTADOS_URGENCIA_CHINA, true)) {
                 $urgencia[] = array_merge($row, [
                     'motivo' => $estadoChina,
