@@ -196,7 +196,7 @@ class ProductosController extends Controller
     {
         try {
             // Consolidados que tienen productos cargados (aunque la documentación siga abierta)
-            $cargas = ProductoImportadoExcel::query()
+            $cargas = DB::table('productos_importados_excel')
                 ->join('carga_consolidada_contenedor as c', 'productos_importados_excel.idContenedor', '=', 'c.id')
                 ->whereNotNull('productos_importados_excel.idContenedor')
                 ->whereNotNull('c.carga')
@@ -210,10 +210,11 @@ class ProductosController extends Controller
                 ->orderByRaw('YEAR(c.f_cierre) DESC, CAST(c.carga AS UNSIGNED) DESC')
                 ->get()
                 ->map(function ($c) {
-                    $carga = trim((string)$c->carga);
-                    $anio = $c->anio ? (string)$c->anio : '';
+                    $fila = (array) $c;
+                    $carga = trim((string) ($fila['carga'] ?? ''));
+                    $anio = !empty($fila['anio']) ? (string) $fila['anio'] : '';
                     return array(
-                        'value' => (string)$c->id,
+                        'value' => (string) ($fila['id'] ?? ''),
                         'label' => '#' . $carga . ($anio ? '-' . $anio : '')
                     );
                 })
