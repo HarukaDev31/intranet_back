@@ -42,13 +42,13 @@ class ChinaCajaRulesTest extends TestCase
         $this->assertTrue($locks(ChinaContainerRules::progress(['filling_on' => '2026-11-19'], 60, true, false, $today))[1]);
     }
 
-    public function test_avance_es_items_completados_sobre_quince(): void
+    public function test_avance_es_items_completados_sobre_catorce(): void
     {
         $data = array_fill_keys(array_keys(ChinaContainerRules::RESERVATION), '2026-11-18');
         $data['freight_usd'] = 4500;
         $result = ChinaContainerRules::progress($data, 60, true, true, CarbonImmutable::parse('2026-11-18'));
 
-        $this->assertSame(67, $result['percent']);
+        $this->assertSame(64, $result['percent']);
         $this->assertSame(2, $result['current']);
         $this->assertSame([], $result['missing_reservation']);
     }
