@@ -968,7 +968,7 @@ class SeguimientoConsolidadoDriveCellSyncService
             ->where('P.id_contenedor', $idContenedor)
             ->whereNull('C.deleted_at')
             ->where('C.nombre', $cliente)
-            ->whereIn('P.estados_proveedor', ['NC', 'WAIT', 'NP']);
+            ->whereIn('P.estados_proveedor', ['NC', 'WAIT', 'NP', 'WN', 'NR']);
 
         $motivo = strtoupper(trim($motivo));
         if ($motivo !== '') {
@@ -1011,7 +1011,7 @@ class SeguimientoConsolidadoDriveCellSyncService
             ->where('P.id_contenedor', $idContenedor)
             ->whereNull('C.deleted_at')
             ->where('C.nombre', $cliente)
-            ->whereIn('P.estados_proveedor', ['NC', 'WAIT', 'NP'])
+            ->whereIn('P.estados_proveedor', ['NC', 'WAIT', 'NP', 'WN', 'NR'])
             ->orderBy('P.id')
             ->value('P.id');
 
