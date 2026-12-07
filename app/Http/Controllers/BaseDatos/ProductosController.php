@@ -123,14 +123,15 @@ class ProductosController extends Controller
                 $query->where('productos_importados_excel.tipo_producto', $request->tipoProducto);
             }
 
-            // Filtrar por campaña (solo consolidados cerrados por documentación)
+            // Filtrar por campaña (consolidado)
             if ($request->has('campana') && $request->campana && $request->campana !== 'todos') {
-                $query->where('carga_consolidada_contenedor.id', $request->campana)
-                    ->where('carga_consolidada_contenedor.estado_documentacion', Contenedor::CONTEDOR_CERRADO);
+                $query->where('carga_consolidada_contenedor.id', $request->campana);
             }
 
-            // Más recientes primero por fecha de creación del producto
-            $query->orderByDesc('productos_importados_excel.created_at')
+            // Último consolidado primero; dentro de cada uno, lo más reciente primero
+            $query->orderByRaw('YEAR(carga_consolidada_contenedor.f_cierre) DESC')
+                ->orderByRaw('CAST(carga_consolidada_contenedor.carga AS UNSIGNED) DESC')
+                ->orderByDesc('productos_importados_excel.created_at')
                 ->orderByDesc('productos_importados_excel.id');
 
             $data = $query->paginate($perPage, ['*'], 'page', $page);
@@ -194,17 +195,19 @@ class ProductosController extends Controller
     public function filterOptions()
     {
         try {
-            // Solo consolidados cerrados por documentación
-            $cargas = Contenedor::cerradoPorDocumentacion()
-                ->whereNotNull('carga')
-                ->where('carga', '!=', '')
-                ->whereNotNull('f_inicio')
+            // Consolidados que tienen productos cargados (aunque la documentación siga abierta)
+            $cargas = ProductoImportadoExcel::query()
+                ->join('carga_consolidada_contenedor as c', 'productos_importados_excel.idContenedor', '=', 'c.id')
+                ->whereNotNull('productos_importados_excel.idContenedor')
+                ->whereNotNull('c.carga')
+                ->where('c.carga', '!=', '')
                 ->select(
-                    'id',
-                    'carga',
-                    DB::raw('YEAR(f_cierre) as anio')
+                    'c.id',
+                    'c.carga',
+                    DB::raw('YEAR(c.f_cierre) as anio')
                 )
-                ->orderByRaw('YEAR(f_cierre) DESC, CAST(carga AS UNSIGNED) DESC')
+                ->distinct()
+                ->orderByRaw('YEAR(c.f_cierre) DESC, CAST(c.carga AS UNSIGNED) DESC')
                 ->get()
                 ->map(function ($c) {
                     $carga = trim((string)$c->carga);
