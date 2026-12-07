@@ -12,7 +12,7 @@ use Carbon\Carbon;
 class LandingConsolidadoDeparturesController extends Controller
 {
     /**
-     * Próximas fechas de cierre de contenedores pendientes (estado_china = PENDIENTE).
+     * Próximas fechas de cierre de contenedores abiertos (estado_china PENDIENTE o RECIBIENDO).
      * Protegido con middleware landing.consolidado.form_token (Bearer).
      * Resultado cacheado 1h para no golpear la BD en cada build/deploy de la landing.
      */
@@ -21,9 +21,9 @@ class LandingConsolidadoDeparturesController extends Controller
         $limit = (int) $request->query('limit', 2);
         $limit = max(1, min($limit, 6));
 
-        $data = Cache::remember("landing_consolidado:next_departures:v2:{$limit}", 3600, function () use ($limit) {
+        $data = Cache::remember("landing_consolidado:next_departures:v3:{$limit}", 3600, function () use ($limit) {
             return Contenedor::query()
-                ->where('estado_china', Contenedor::CONTEDOR_PENDIENTE)
+                ->whereIn('estado_china', [Contenedor::CONTEDOR_PENDIENTE, 'RECIBIENDO'])
                 ->where('empresa', '!=', 1)
                 ->whereNotNull('f_cierre')
                 ->whereDate('f_cierre', '>=', Carbon::today())
