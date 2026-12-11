@@ -196,8 +196,22 @@ class Usuario extends Authenticatable implements JWTSubject
     }
 
     /**
-     * @param mixed $rol
+     * El cliente no cambia el código de proveedor. Lo corrige Coordinación,
+     * Jefe de importación, Contabilidad o Administración (misma regla que la lista de embarque).
      */
+    public function puedeEditarCodigoProveedor(): bool
+    {
+        $n = self::normalizarRol($this->getNombreGrupo());
+
+        return in_array($n, [
+            self::normalizarRol(self::ROL_COORDINACION),
+            self::normalizarRol(self::ROL_JEFE_IMPORTACION),
+            self::normalizarRol(self::ROL_COORDINADOR_GENERAL),
+            self::normalizarRol(self::ROL_CONTABILIDAD),
+            self::normalizarRol(self::ROL_ADMINISTRACION),
+        ], true);
+    }
+
     public static function normalizarRol($rol)
     {
         $s = mb_strtolower(trim((string) $rol), 'UTF-8');

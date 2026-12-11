@@ -1606,7 +1606,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
 
                 $this->verifyContainerIsCompleted($idContenedor);
             }
-            if ((isset($data['code_supplier']))) {
+            if (isset($data['code_supplier']) && $user->puedeEditarCodigoProveedor()) {
                 $proveedor->code_supplier = $data['code_supplier'];
                 $proveedor->save();
             }

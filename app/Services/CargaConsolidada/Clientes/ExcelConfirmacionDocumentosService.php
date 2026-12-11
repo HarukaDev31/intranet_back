@@ -146,11 +146,6 @@ class ExcelConfirmacionDocumentosService
                 (string) $codeSupplier,
                 \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
             );
-            // El código de proveedor alimenta el rotulado: el cliente no debe poder editarlo
-            // (en la plantilla J14 viene desbloqueada y se copia a todo el bloque).
-            $sheet->getStyle("J{$startRow}:J{$endRow}")
-                ->getProtection()
-                ->setLocked(StyleProtection::PROTECTION_PROTECTED);
 
             $caracteristicas = $this->mergeUnidadesEnCaracteristicas(
                 is_array($item['caracteristicas'] ?? null) ? $item['caracteristicas'] : []
@@ -222,6 +217,8 @@ class ExcelConfirmacionDocumentosService
             $sheet->setCellValue('I' . $totalRow, '=SUM(I' . $baseStartRow . ':I' . $lastEndRow . ')');
         }
 
+        // Al final: duplicateStyle copia el desbloqueo de la plantilla (J14 y el nombre).
+        $this->bloquearCodigoYNombreCliente($sheet, $nombreCliente, $lastEndRow);
         $this->asegurarProteccionHoja($sheet);
 
         $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
@@ -300,6 +297,82 @@ class ExcelConfirmacionDocumentosService
                 @unlink($file);
             }
         }
+    }
+
+    /**
+     * El cliente llena el Excel (Drive) y el formulario de la intranet.
+     * Código de proveedor (columna J, rotulado) y nombre del cliente (E5 y las
+     * celdas que lo muestran) no se editan: el resto de la hoja sigue desbloqueado.
+     */
+    private function bloquearCodigoYNombreCliente(Worksheet $sheet, string $nombreCliente, int $lastDataRow): void
+    {
+        $last = max($lastDataRow, 13);
+        $this->bloquearRango($sheet, 'J13:J' . $last);
+        $this->bloquearRango($sheet, 'E5');
+
+        $nombre = trim($nombreCliente);
+        $headerLast = min(12, (int) $sheet->getHighestRow());
+        for ($row = 1; $row <= $headerLast; $row++) {
+            foreach (range('A', 'L') as $col) {
+                $coord = $col . $row;
+                $cell = $sheet->getCell($coord);
+                $raw = $cell->getValue();
+                $text = is_string($raw) ? trim($raw) : '';
+                $esNombre = $nombre !== '' && strcasecmp($text, $nombre) === 0;
+                $referenciaNombre = $cell->isFormula() && $this->formulaReferenciaCelda((string) $raw, 'E', 5);
+                $esEtiquetaNombre = $this->esEtiquetaNombreCliente($text);
+                if ($esNombre || $referenciaNombre || $esEtiquetaNombre) {
+                    $this->bloquearRango($sheet, $coord);
+                }
+                if ($esEtiquetaNombre) {
+                    $colIndex = Coordinate::columnIndexFromString($col);
+                    if ($colIndex < 12) {
+                        $this->bloquearRango(
+                            $sheet,
+                            Coordinate::stringFromColumnIndex($colIndex + 1) . $row
+                        );
+                    }
+                }
+            }
+        }
+
+        $highest = min((int) $sheet->getHighestRow(), $last);
+        for ($row = 1; $row <= $highest; $row++) {
+            $cell = $sheet->getCell('A' . $row);
+            if ($cell->isFormula() && $this->formulaReferenciaCelda((string) $cell->getValue(), 'E', 5)) {
+                $this->bloquearRango($sheet, 'A' . $row);
+            }
+        }
+    }
+
+    /**
+     * Reconoce E5, $E5, E$5 y $E$5 sin confundirlas con E50.
+     */
+    private function formulaReferenciaCelda(string $formula, string $columna, int $fila): bool
+    {
+        $columna = preg_quote($columna, '/');
+
+        return preg_match('/\$?' . $columna . '\$?' . $fila . '(?!\d)/i', $formula) === 1;
+    }
+
+    private function esEtiquetaNombreCliente(string $text): bool
+    {
+        $label = mb_strtoupper(trim($text), 'UTF-8');
+        if ($label === '') {
+            return false;
+        }
+
+        return strpos($label, 'NOMBRE COMPLETO') !== false
+            || strpos($label, 'NOMBRE DEL CLIENTE') !== false;
+    }
+
+    private function bloquearRango(Worksheet $sheet, string $range): void
+    {
+        $sheet->getStyle($range)->applyFromArray(array(
+            'protection' => array(
+                'locked' => StyleProtection::PROTECTION_PROTECTED,
+            ),
+        ));
     }
 
     /**
