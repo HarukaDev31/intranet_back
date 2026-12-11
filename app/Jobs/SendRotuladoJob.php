@@ -15,6 +15,7 @@ use App\Models\CargaConsolidada\CotizacionProveedor;
 use App\Models\CargaConsolidada\Cotizacion;
 use App\Support\WhatsApp\CoordinacionMediaLink;
 use App\Support\WhatsApp\CoordinacionWhatsappPayload;
+use App\Support\WhatsApp\RotuladoMensajes;
 use App\Traits\UsesObjectStorage;
 use App\Traits\WhatsappTrait;
 use App\Traits\DatabaseConnectionTrait;
@@ -854,7 +855,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
      */
     private function sendRotuladoCalzado($supplierCode, $products, $sleepSendMedia)
     {
-        $message = "👆🏻 ⚠ Atención ⚠\n\nEtiqueta especial: Calzado\n\nSegún la regulación de Aduanas Perú todo calzado requiere tener una etiqueta Irremovible (Cosida a la lengüeta) de manera obligatoria. \n\nPor lo tanto, dile a tu proveedor #{$supplierCode} que le ponga la etiqueta.\n\n⛔ No aceptamos cargas sin el etiquetado correcto ya que la aduana lo puede decomisar.\n🚫 El rotulado NO puede estar en Chino deberá ser en ESPAÑOL.\n📝 Aquí tienes un ejemplo de como debes colocar las etiquetas";
+        $message = RotuladoMensajes::chat(RotuladoMensajes::CALZADO, (string) $supplierCode);
 
         // Enviar PDF específico para calzado
         $calzadoPdfPath = $this->getRotuladoPdfPath('calzado');
@@ -883,7 +884,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
      */
     private function sendRotuladoRopa($supplierCode, $products, $sleepSendMedia)
     {
-        $message = "👆🏻 ⚠ Atención ⚠\n\nEtiqueta especial: Prendas de Vestir\n\nSegún la regulación de Aduanas - Perú todo producto textil, requiere tener un etiqueta Cosida o Sublimada de manera obligatoria. \n\nPor lo tanto, dile a tu proveedor #{$supplierCode} que le ponga la etiqueta.\n\n⛔ No aceptamos cargas sin el etiquetado correcto ya que la aduana lo puede decomisar.\n🚫 El rotulado NO puede estar en Chino deberá ser en ESPAÑOL.\n📝Aquí tienes un ejemplo de como tu proveedor debe colocar las etiquetas";
+        $message = RotuladoMensajes::chat(RotuladoMensajes::TEXTIL, (string) $supplierCode);
 
         // Enviar PDF específico para ropa
         $ropaPdfPath = $this->getRotuladoPdfPath('ropa');
@@ -912,7 +913,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
      */
     private function sendRotuladoRopaInterior($supplierCode, $products, $sleepSendMedia)
     {
-        $message = "👆🏻 ⚠ Atención ⚠\n\nEtiqueta especial: Ropa interior/ Accesorios de Vestir\n\nSegún la regulación de Aduanas - Perú todo producto textil, requiere tener un etiqueta Cosida o Colgante de manera obligatoria. \n\nPor lo tanto, dile a tu proveedor #{$supplierCode} que le ponga la etiqueta.\n\n⛔ No aceptamos cargas sin el etiquetado correcto ya que la aduana lo puede decomisar.\n🚫 El rotulado NO puede estar en Chino deberá ser en ESPAÑOL.\n📝 Aquí tienes un ejemplo de como tu proveedor debe colocar las etiquetas";
+        $message = RotuladoMensajes::chat(RotuladoMensajes::TEXTIL, (string) $supplierCode);
 
         // Enviar PDF específico para ropa interior
         $ropaInteriorPdfPath = $this->getRotuladoPdfPath('ropa_interior');
@@ -941,7 +942,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
      */
     private function sendRotuladoMaquinaria($supplierCode, $products, $sleepSendMedia)
     {
-        $message = "👆🏻 ⚠ Atención ⚠\n\nEtiqueta especial: Maquinaria\n\nSegún la regulación de Aduanas - Perú todas maquinaria domestico o industrial que contengan un motor eléctrico, requiere tener una placa Irremovible y visible de manera obligatoria. \n\nPor lo tanto, dile a tu proveedor #{$supplierCode} que le ponga la etiqueta.\n\n⛔ No aceptamos cargas sin la placa ya que la aduana lo puede observar o decomisar.\n🚫 El rotulado del producto NO puede estar en Chino deberá ser en ESPAÑOL.\n📝 Aquí tienes un ejemplo de como tu proveedor debe colocar la placa";
+        $message = RotuladoMensajes::chat(RotuladoMensajes::MAQUINARIA, (string) $supplierCode);
 
         // Enviar PDF específico para maquinaria
         $maquinariaPdfPath = $this->getRotuladoPdfPath('maquinaria');
@@ -1037,15 +1038,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
             $excelPath = $this->processVimTemplate($cotizacionInfo->nombre, $codes);
             $movilidadPersonalPath = $this->getRotuladoPdfPath('movilidad_personal');
             // Enviar archivo por WhatsApp
-            $message = "👆🏻 ⚠ Atención ⚠
-Etiqueta especial: Movilidad Personal
-
-Según la regulación de Aduanas - Perú todos los Scooters / Monociclos /Bicimotos / Trimotos requiere tener código VIN y Motor grabado en el producto de manera obligatoria.
-
-Por lo tanto, dile a tu proveedor #{$supplierCode} que le ponga la etiqueta.
-
-⛔ No aceptamos cargas sin código VIN o Motor ya que la aduana lo puede observar o decomisar.
-📝 Aquí tienes el archivo con los códigos generados";
+            $message = RotuladoMensajes::chat(RotuladoMensajes::VMP, (string) $supplierCode);
 
             if (file_exists($movilidadPersonalPath)) {
                 $this->addCoordinationSection(null, $message);
