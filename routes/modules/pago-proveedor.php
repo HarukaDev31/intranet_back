@@ -107,6 +107,7 @@ Route::group(['prefix' => 'pago-proveedor', 'middleware' => 'jwt.auth'], functio
     Route::post('yuanes/{providerId}/observar', [PagoProveedorYuanController::class, 'observe'])->whereNumber('providerId');
     Route::post('yuanes/{providerId}/levantar', [PagoProveedorYuanController::class, 'lift'])->whereNumber('providerId');
     Route::post('yuanes/{providerId}/deshacer', [PagoProveedorYuanController::class, 'undo'])->whereNumber('providerId');
+    Route::post('yuanes/{providerId}/editar', [PagoProveedorYuanController::class, 'updatePayment'])->whereNumber('providerId');
     Route::post('yuanes/solicitudes/{requestId}/ingresos', [PagoProveedorYuanController::class, 'storeIncome'])->whereNumber('requestId');
     Route::delete('yuanes/ingresos/{incomeId}', [PagoProveedorYuanController::class, 'destroyIncome'])->whereNumber('incomeId');
     Route::post('yuanes/{providerId}', [PagoProveedorYuanController::class, 'store'])->whereNumber('providerId');

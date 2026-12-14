@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $bl_draft_name
  * @property string|null $bl_official_path
  * @property string|null $bl_official_name
+ * @property bool $bl_official_confirmed
  * @property bool $telex
  * @property bool $reservation_open
  * @property int|null $updated_by
@@ -53,6 +54,7 @@ class ChinaContainerStage extends Model
         'bl_draft_name',
         'bl_official_path',
         'bl_official_name',
+        'bl_official_confirmed',
         'telex',
         'reservation_open',
         'updated_by',
@@ -62,6 +64,7 @@ class ChinaContainerStage extends Model
         'freight_usd' => 'float',
         'list_updated' => 'boolean',
         'telex' => 'boolean',
+        'bl_official_confirmed' => 'boolean',
         'reservation_open' => 'boolean',
     ];
 }
