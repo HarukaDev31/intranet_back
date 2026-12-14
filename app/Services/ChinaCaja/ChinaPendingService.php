@@ -52,7 +52,7 @@ class ChinaPendingService
         $desde = (string) config('china_billing.pendientes_desde', '');
         $vigente = fn (array $row): bool => $desde === '' || empty($row['closing_on']) || $row['closing_on'] >= $desde;
 
-        foreach ($rows->filter($vigente) as $row) {
+        foreach ($rows->filter($vigente)->filter(fn (array $row) => $row['stages_visible'] ?? true) as $row) {
             $label = $row['label'].' · '.$row['country'];
             foreach ($row['progress']['stages'] as $stage) {
                 if (!$stage['locked'] && $stage['done'] < $stage['total']) {
@@ -123,7 +123,7 @@ class ChinaPendingService
             };
             $label = $row['label'].' · '.$row['country'];
             $to = '/estado-contenedores-china?contenedor='.$row['id'];
-            if ($row['data']['bl_official_path'] === null && $status['bl_due']) {
+            if ($row['data']['bl_official_path'] === null && empty($row['data']['bl_official_confirmed']) && $status['bl_due']) {
                 $add('Contenedores', 'BL oficial', false, 'BL oficial', 'Subir BL oficial', $label.' · 3 semanas tras zarpe', $to);
             }
             if (!$row['data']['telex'] && $status['arrival_due']) {

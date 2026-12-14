@@ -22,8 +22,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property float|null $exchange_difference_usd
  * @property string|null $exchange_result
  * @property bool $rate_pending
- * @property string $receipt_path
- * @property string $receipt_name
+ * @property string|null $receipt_path
+ * @property string|null $receipt_name
  * @property \Illuminate\Support\Carbon|null $executed_on
  * @property int|null $user_id
  * @property PagoProveedorSolicitudProveedor|null $proveedor

@@ -95,8 +95,8 @@ class ChinaClientController extends Controller
     }
 
     /**
-     * Países paginados para el autocompletado de «Nueva operación» (search, page, per_page=5);
-     * primero los países donde hay clientes.
+     * Países paginados para el autocompletado de «Nueva operación» (search, page, per_page=5):
+     * solo los países donde hay clientes.
      */
     public function countrySearch(Request $request): JsonResponse
     {

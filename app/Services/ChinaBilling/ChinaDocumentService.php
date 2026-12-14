@@ -52,7 +52,7 @@ class ChinaDocumentService
 
         $snapshot = [
             'issued_on' => now()->toDateString(),
-            'number' => $operation->code.'-v'.$version,
+            'number' => (string) $operation->code,
             'bank' => $this->bankAccount->active(),
             'operation' => $detail,
             'contact' => $this->contact((int) $operation->organization_id),
