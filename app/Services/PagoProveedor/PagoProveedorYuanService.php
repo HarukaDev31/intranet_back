@@ -493,6 +493,81 @@ class PagoProveedorYuanService
     }
 
     /**
+     * PRY-26-0005 (obs. Armando): corrige el monto o la fecha del pago, o cambia/quita el voucher, sin deshacerlo.
+     * Solo mientras el pago se podría deshacer (Ventas todavía no avanzó con la confirmación).
+     *
+     * @param  array{id: int|null, nombre: string, area: string}  $actor
+     */
+    public function updatePayment(int $providerId, float $yuanPaid, ?string $paidOn, ?UploadedFile $receipt, bool $removeReceipt, array $actor): PagoProveedorEjecucion
+    {
+        return DB::transaction(function () use ($providerId, $yuanPaid, $paidOn, $receipt, $removeReceipt, $actor) {
+            $provider = $this->lock($providerId);
+            $execution = $provider->ejecuciones->sortByDesc('id')->first();
+            if (!$execution || !$this->canUndo($provider)) {
+                throw new PagoProveedorException('Este pago ya no se puede editar: Ventas avanzó con la confirmación.');
+            }
+            if ($yuanPaid <= 0) {
+                throw new PagoProveedorException('Los yuanes pagados tienen que ser mayores que cero.');
+            }
+
+            $quote = $this->quote($provider);
+            $manual = $provider->solicitud?->origin === PagoProveedorSolicitud::ORIGIN_MANUAL;
+            $incomeRate = $this->realRate($provider->solicitud);
+            $ratePending = !$manual && $incomeRate === null;
+            $realRate = $incomeRate ?? $quote['quoted_rate'];
+            $calculo = PagoProveedorYuanCalculo::calcular($quote['usd'], $realRate, $yuanPaid, $this->tolerance());
+            $result = $calculo['result'];
+            $before = round((float) $execution->yuan_paid, 2);
+
+            $execution->fill([
+                'real_exchange_rate' => round($realRate, 4),
+                'yuan_obtained' => $calculo['obtained'],
+                'yuan_paid' => round($yuanPaid, 2),
+                'exchange_difference_usd' => $calculo['difference_usd'],
+                'exchange_result' => $result,
+                'executed_on' => $paidOn ?: $execution->executed_on,
+            ]);
+            $execution->rate_pending = $ratePending;
+            if ($receipt) {
+                $execution->receipt_path = $this->storeFile($receipt, 'pago-proveedor/constancias', 'constancia-rmb-'.$provider->id);
+                $execution->receipt_name = $receipt->getClientOriginalName();
+            } elseif ($removeReceipt) {
+                $execution->receipt_path = null;
+                $execution->receipt_name = null;
+            }
+            $execution->save();
+
+            // La diferencia por tipo de cambio se recalcula con el monto corregido.
+            $provider->refunds()
+                ->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)
+                ->where('status', PagoProveedorReembolso::STATUS_CONSULT)
+                ->delete();
+            if (!$manual && !$ratePending) {
+                $provider->exchange_result = $result;
+            }
+            $provider->save();
+            $provider->load(['ejecuciones', 'refunds']);
+            if (!$manual && !$ratePending && $result === PagoProveedorEjecucion::RESULT_REFUND) {
+                app(PagoProveedorReembolsoService::class)->ensureExchange($provider, $actor);
+            }
+            if (!$manual && !$ratePending) {
+                app(PagoProveedorConfirmacionService::class)->open($provider);
+            }
+
+            $this->history->registrar(
+                PagoProveedorHistorial::ENTITY_REQUEST,
+                (int) $provider->request_id,
+                'Pago en yuanes editado',
+                $actor,
+                $provider->code_supplier.' · ¥'.number_format($before, 2).' → ¥'.number_format(round($yuanPaid, 2), 2)
+            );
+            $execution->load(['proveedor.solicitud', 'proveedor.datos']);
+
+            return $execution;
+        });
+    }
+
+    /**
      * @param  array{id: int|null, nombre: string, area: string}  $actor
      */
     public function undoPayment(int $providerId, array $actor): PagoProveedorSolicitudProveedor

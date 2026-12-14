@@ -53,11 +53,9 @@ class ChinaDocument extends Model
         'status_changed_at' => 'datetime',
     ];
 
-    /** N° de la factura con su versión: OP-0007-v2. */
+    /** N° de la factura: el de la operación (OP-0007). La versión se ve en el historial, no en el número. */
     public function number(): string
     {
-        $code = (string) ($this->snapshot['operation']['code'] ?? '');
-
-        return $this->version ? $code.'-v'.$this->version : $code;
+        return (string) ($this->snapshot['operation']['code'] ?? '');
     }
 }

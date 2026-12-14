@@ -68,6 +68,30 @@ class PagoProveedorYuanController extends Controller
         });
     }
 
+    /** Corrige monto, fecha o voucher de un pago ya registrado (sin deshacerlo). */
+    public function updatePayment(Request $request, int $providerId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $providerId) {
+            $actor = $this->authorization->requireWarehouse($request->user());
+            $data = $request->validate([
+                'yuan_paid' => ['required', 'numeric', 'gt:0'],
+                'paid_on' => ['nullable', 'date'],
+                'receipt' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+                'remove_receipt' => ['sometimes', 'boolean'],
+            ]);
+            $execution = $this->yuan->updatePayment(
+                $providerId,
+                (float) $data['yuan_paid'],
+                $data['paid_on'] ?? null,
+                $request->file('receipt'),
+                filter_var($data['remove_receipt'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                $actor
+            );
+
+            return $this->ok(new YuanPagoResource($execution->proveedor));
+        });
+    }
+
     public function undo(Request $request, int $providerId): JsonResponse
     {
         return $this->responder(function () use ($request, $providerId) {

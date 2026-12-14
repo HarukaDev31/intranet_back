@@ -258,6 +258,8 @@ class ChinaClientService
         $ids = implode(',', array_map('intval', $clientCountries));
 
         $page = DB::table('pais')
+            // PRY-26-0005 (obs. Armando): solo los países donde hay clientes (origen o países para consolidar).
+            ->whereIn('ID_Pais', $clientCountries ?: [0])
             ->when($search !== '', fn ($q) => $q->where('No_Pais', 'like', '%'.$search.'%'))
             ->when($ids !== '', fn ($q) => $q->orderByRaw("CASE WHEN ID_Pais IN ({$ids}) THEN 0 ELSE 1 END"))
             ->orderBy('No_Pais')

@@ -109,7 +109,7 @@ class ChinaContainerService
             $this->guardFreight($containerId, $row, $data['freight_usd']);
             $values['freight_usd'] = $data['freight_usd'] === null || $data['freight_usd'] === '' ? null : round((float) $data['freight_usd'], 2);
         }
-        foreach (['list_updated', 'telex', 'reservation_open'] as $flag) {
+        foreach (['list_updated', 'telex', 'reservation_open', 'bl_official_confirmed'] as $flag) {
             if (array_key_exists($flag, $data)) {
                 $values[$flag] = filter_var($data[$flag], FILTER_VALIDATE_BOOLEAN);
             }
@@ -118,6 +118,9 @@ class ChinaContainerService
             if (!empty($data['remove_'.$kind])) {
                 $values[$kind.'_path'] = null;
                 $values[$kind.'_name'] = null;
+                if ($kind === 'bl_official') {
+                    $values['bl_official_confirmed'] = false;
+                }
                 // El N. BL sale del BL draft: si se quita el documento se quita también su número.
                 if ($kind === 'bl_draft' && !array_key_exists('bl_number', $data)) {
                     $values['bl_number'] = null;
@@ -327,6 +330,7 @@ class ChinaContainerService
     {
         $today = ChinaCashRules::today();
         $since = config('china_billing.borradores_desde');
+        $stagesDesde = (string) config('china_billing.pendientes_desde', '');
         $containers = Contenedor::query()->withoutGlobalScopes()->with('pais')
             ->whereNull('deleted_at')
             ->whereIn('organizacion_id', $organizationIds)
@@ -349,10 +353,11 @@ class ChinaContainerService
         $names = $this->billing->organizationNames($organizationIds);
 
         /** @var Collection<int, array<string, mixed>> $rows */
-        $rows = $containers->toBase()->map(function (Contenedor $container) use ($today, $stages, $cbm, $operations, $drafts, $freights, $names) {
+        $rows = $containers->toBase()->map(function (Contenedor $container) use ($today, $stages, $cbm, $operations, $drafts, $freights, $names, $stagesDesde) {
             $id = (int) $container->id;
             $data = $this->stageData($stages->get($id), $container);
             $closed = $container->estado_china === Contenedor::CONTEDOR_CERRADO;
+            $closingOn = $this->date($container->f_cierre);
             $operation = $operations->get($id);
             $metrics = $operation ? ChinaBillingCalculator::operationMetrics($operation) : null;
             $freight = $freights->get($id)?->payment;
@@ -389,8 +394,12 @@ class ChinaContainerService
                     'manual' => (bool) ($freight->manual ?? false), 'voucher_name' => $freight?->voucher_name, 'voucher_url' => $this->url($freight?->voucher_path),
                 ],
                 'progress' => ChinaContainerRules::progress($data, (float) ($cbm[$id] ?? 0), $closed, $operation !== null, $today),
+                // PRY-26-0005: etapas solo desde el corte de consolidados (#20-2026); los anteriores salen sin estado de etapas.
+                'stages_visible' => $stagesDesde === '' || $closingOn === null || $closingOn >= $stagesDesde,
                 'status' => ChinaContainerRules::status([
-                    'sailing_on' => $data['sailing_on'], 'arrival_on' => $data['arrival_on'], 'has_bl' => $data['bl_official_path'] !== null,
+                    'sailing_on' => $data['sailing_on'], 'arrival_on' => $data['arrival_on'],
+                    // BL oficial: con el PDF o confirmado a mano sin PDF.
+                    'has_bl' => $data['bl_official_path'] !== null || $data['bl_official_confirmed'],
                     'telex' => $data['telex'], 'collected' => $collection === 'paid', 'freight_paid' => $freight !== null,
                 ], $today),
             ];
@@ -413,6 +422,7 @@ class ChinaContainerService
         $data['freight_usd'] = isset($stage->freight_usd) ? (float) $stage->freight_usd : null;
         $data['list_updated'] = (bool) ($stage->list_updated ?? false);
         $data['telex'] = (bool) ($stage->telex ?? false);
+        $data['bl_official_confirmed'] = (bool) ($stage->bl_official_confirmed ?? false);
         $data['reservation_open'] = (bool) ($stage->reservation_open ?? false);
         $data['own_reservation'] = array_filter(array_keys(ChinaContainerRules::RESERVATION), fn (string $key) => !empty($data[$key])) !== [];
         // Mientras China no los escriba se muestran los que ya puso Documentación.
