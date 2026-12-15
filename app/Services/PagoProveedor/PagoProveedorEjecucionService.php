@@ -153,8 +153,9 @@ class PagoProveedorEjecucionService
             ]);
 
             $messages = app(PagoProveedorMensajeService::class);
+            // El aviso sale al registrar el pago; la pantalla ya no pide enviarlo a mano.
             if (!$messages->noticeStored($provider)) {
-                throw new PagoProveedorException('Primero envía el aviso al cliente por WhatsApp.');
+                $messages->storeUsdNotice($provider, (float) $quote['cargo'], $actor);
             }
             $this->history->registrar(
                 PagoProveedorHistorial::ENTITY_REQUEST,
