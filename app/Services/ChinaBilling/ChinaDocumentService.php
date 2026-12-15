@@ -63,7 +63,7 @@ class ChinaDocumentService
             (int) $operation->organization_id,
             $operationId,
             $snapshot,
-            'factura-'.$operation->code.'-v'.$version,
+            'factura-'.$operation->code,
             'china-billing.invoice',
             $actor,
             ['version' => $version, 'status' => ChinaDocument::STATUS_CURRENT, 'reason' => mb_substr($reason !== '' ? $reason : 'Emisión inicial', 0, 255)]
@@ -203,7 +203,7 @@ class ChinaDocumentService
             'type' => $document->type,
             'issued_on' => $document->issued_on->toDateString(),
             'created_at' => $document->created_at?->toIso8601String(),
-            'file_name' => $document->file_name,
+            'file_name' => $this->downloadName($document),
             'url' => $this->cdnStorageUrl($document->path),
             'generated_by' => $document->generated_by_name,
             'version' => $document->version,
@@ -231,7 +231,7 @@ class ChinaDocumentService
             throw new ChinaBillingException('El documento no existe o no tienes acceso.', 404);
         }
 
-        $fileName = $document->file_name ?: ('documento-'.$document->id.'.pdf');
+        $fileName = $this->downloadName($document);
 
         // Las versiones no vigentes salen con marca de agua (el PDF guardado es el de su emisión).
         $watermark = match ($document->status) {
@@ -263,6 +263,17 @@ class ChinaDocumentService
         }, $fileName, [
             'Content-Type' => 'application/pdf',
         ]);
+    }
+
+    /** El archivo descargado no lleva la versión: factura-OP-0004-….pdf. */
+    private function downloadName(ChinaDocument $document): string
+    {
+        $fileName = $document->file_name ?: ('documento-'.$document->id.'.pdf');
+        if ($document->type !== ChinaDocument::TYPE_INVOICE) {
+            return $fileName;
+        }
+
+        return preg_replace('/-v\d+/', '', $fileName) ?: $fileName;
     }
 
     /**
