@@ -3447,7 +3447,7 @@ parameters:
 		-
 			message: '#^Relation ''proveedores'' is not found in App\\Models\\CargaConsolidada\\Cotizacion model\.$#'
 			identifier: larastan.relationExistence
-			count: 3
+			count: 4
 			path: app/Http/Controllers/CargaConsolidada/CotizacionController.php
 
 		-
