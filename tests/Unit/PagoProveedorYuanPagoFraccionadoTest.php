@@ -33,6 +33,17 @@ class PagoProveedorYuanPagoFraccionadoTest extends TestCase
         $this->assertSame(23220.0, PagoProveedorYuanService::yuanDelPago(23220.0, [], 1));
     }
 
+    public function test_yuan_ya_pagado_se_respeta_al_cambiar_la_carga(): void
+    {
+        $pagos = [
+            ['numero' => 1, 'porcentaje' => 35.0, 'yuan' => 70.0],
+            ['numero' => 2, 'porcentaje' => 65.0],
+        ];
+
+        $this->assertSame(70.0, PagoProveedorYuanService::yuanDelPago(200.0, $pagos, 1));
+        $this->assertSame(130.0, PagoProveedorYuanService::yuanDelPago(200.0, $pagos, 2));
+    }
+
     public function test_sin_porcentaje_usa_la_proporcion_de_la_carga(): void
     {
         $pagos = [['carga' => 500.0], ['carga' => 1500.0]];

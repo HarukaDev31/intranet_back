@@ -955,6 +955,12 @@ class PagoProveedorYuanService
             return $total;
         }
         $first = is_array($payments[0] ?? null) ? $payments[0] : [];
+        // Tras cambiar la carga, el pago 1 conserva los yuanes ya girados y el 2 se lleva el resto.
+        if (isset($first['yuan']) && (float) $first['yuan'] > 0) {
+            $firstYuan = min($total, round((float) $first['yuan'], 2));
+
+            return $paymentNumber <= 1 ? $firstYuan : round($total - $firstYuan, 2);
+        }
         if (isset($first['porcentaje'])) {
             $share = (float) $first['porcentaje'] / 100;
         } else {
