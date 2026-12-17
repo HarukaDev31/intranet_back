@@ -419,8 +419,37 @@ class CotizacionController extends Controller
             if ($request->has('search')) {
                 $search = $request->search;
                 $query->where(function ($q) use ($search) {
-                    $q->where('nombre', 'LIKE', "%{$search}%")
-                        ->orWhere('documento', 'LIKE', "%{$search}%");
+                    $like = "%{$search}%";
+                    $q->where('nombre', 'LIKE', $like)
+                        ->orWhere('documento', 'LIKE', $like)
+                        ->orWhereHas('proveedores', function ($sub) use ($like) {
+                            $sub->where('code_supplier', 'LIKE', $like)
+                                ->orWhere('supplier', 'LIKE', $like);
+                        })
+                        ->orWhereExists(function ($sub) use ($like) {
+                            $sub->select(DB::raw(1))
+                                ->from('organizacion as org')
+                                ->whereColumn('org.ID_Organizacion', 'contenedor_consolidado_cotizacion.organizacion_id')
+                                ->where('org.tipo_cliente', 'socio')
+                                ->where(function ($inner) use ($like) {
+                                    $inner->where('org.No_Organizacion', 'LIKE', $like)
+                                        ->orWhere('org.contacto', 'LIKE', $like)
+                                        ->orWhere('org.correo', 'LIKE', $like)
+                                        ->orWhere('org.whatsapp', 'LIKE', $like);
+                                });
+                        })
+                        ->orWhereExists(function ($sub) use ($like) {
+                            $sub->select(DB::raw(1))
+                                ->from('clientes as cli')
+                                ->whereColumn('cli.id', 'contenedor_consolidado_cotizacion.id_cliente')
+                                ->where(function ($inner) use ($like) {
+                                    $inner->where('cli.nombre', 'LIKE', $like)
+                                        ->orWhere('cli.documento', 'LIKE', $like)
+                                        ->orWhere('cli.ruc', 'LIKE', $like)
+                                        ->orWhere('cli.empresa', 'LIKE', $like)
+                                        ->orWhere('cli.correo', 'LIKE', $like);
+                                });
+                        });
 
                     // Mejorar búsqueda de teléfono
                     if (preg_match('/^[\d\s\-\(\)\.\+]+$/', $search)) {

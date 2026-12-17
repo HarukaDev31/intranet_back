@@ -55,6 +55,7 @@ use App\Models\Notificacion;
 use App\Services\CargaConsolidada\SeguimientoConsolidadoDriveCellRepository;
 use App\Services\CargaConsolidada\SeguimientoConsolidadoDriveService;
 use App\Services\CargaConsolidada\Clientes\ExcelConfirmacionFormService;
+use App\Support\CargaConsolidada\ClientesVisibility;
 use App\Support\CargaConsolidada\DocumentStatusSync;
 
 /**
@@ -240,7 +241,8 @@ class CotizacionProveedorController extends Controller
                     break;
                 case Usuario::ROL_ALMACEN_CHINA:
                 case Usuario::ROL_ENCARGADO_CHINA:
-                    $query->where('main.estado_cotizador', 'CONFIRMADO');
+                    // Cotizador confirmado o resumen del socio (estado_resumen).
+                    ClientesVisibility::applyConfirmadoParaBd($query, 'main');
                     break;
             }
 
@@ -1172,20 +1174,50 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
     }
 
     /**
-     * El buscador del embarque encuentra al cliente por nombre o por el código de un proveedor.
+     * El buscador del embarque encuentra al cliente por nombre o por el código
+     * de un proveedor, y también la ficha del socio (organización y perfil en clientes).
      *
      * @param \Illuminate\Database\Query\Builder $query
      */
     private function filtrarBusquedaEmbarque($query, $search)
     {
-        $like = '%' . $search . '%';
+        $like = '%' . trim((string) $search) . '%';
         $query->where(function ($q) use ($like) {
             $q->where('main.nombre', 'LIKE', $like)
+                ->orWhere('main.documento', 'LIKE', $like)
+                ->orWhere('main.correo', 'LIKE', $like)
                 ->orWhereExists(function ($sub) use ($like) {
                     $sub->select(DB::raw(1))
                         ->from('contenedor_consolidado_cotizacion_proveedores as proveedores')
                         ->whereRaw('proveedores.id_cotizacion = main.id')
-                        ->where('proveedores.code_supplier', 'LIKE', $like);
+                        ->where(function ($inner) use ($like) {
+                            $inner->where('proveedores.code_supplier', 'LIKE', $like)
+                                ->orWhere('proveedores.supplier', 'LIKE', $like);
+                        });
+                })
+                ->orWhereExists(function ($sub) use ($like) {
+                    $sub->select(DB::raw(1))
+                        ->from('organizacion as org')
+                        ->whereRaw('org.ID_Organizacion = main.organizacion_id')
+                        ->where('org.tipo_cliente', 'socio')
+                        ->where(function ($inner) use ($like) {
+                            $inner->where('org.No_Organizacion', 'LIKE', $like)
+                                ->orWhere('org.contacto', 'LIKE', $like)
+                                ->orWhere('org.correo', 'LIKE', $like)
+                                ->orWhere('org.whatsapp', 'LIKE', $like);
+                        });
+                })
+                ->orWhereExists(function ($sub) use ($like) {
+                    $sub->select(DB::raw(1))
+                        ->from('clientes as cli')
+                        ->whereRaw('cli.id = main.id_cliente')
+                        ->where(function ($inner) use ($like) {
+                            $inner->where('cli.nombre', 'LIKE', $like)
+                                ->orWhere('cli.documento', 'LIKE', $like)
+                                ->orWhere('cli.ruc', 'LIKE', $like)
+                                ->orWhere('cli.empresa', 'LIKE', $like)
+                                ->orWhere('cli.correo', 'LIKE', $like);
+                        });
                 });
         });
     }
@@ -4123,7 +4155,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
 
                 case Usuario::ROL_ALMACEN_CHINA:
                 case Usuario::ROL_ENCARGADO_CHINA:
-                    $query->where('main.estado_cotizador', 'CONFIRMADO');
+                    ClientesVisibility::applyConfirmadoParaBd($query, 'main');
                     break;
             }
 
