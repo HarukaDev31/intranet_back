@@ -138,8 +138,118 @@ class PagoProveedorConfirmacionService
     }
 
     /**
+     * Ventas corrige el valor de la carga después del pago 1 fraccionado en yuanes.
+     * Lo ya pagado no se mueve: pasa a ser otro porcentaje del nuevo total y el resto queda para el pago 2.
+     *
      * @param  array{id: int|null, nombre: string, area: string}  $actor
      */
+    public function changeCargo(int $requestId, int $providerId, float $newYuan, array $actor): PagoProveedorSolicitud
+    {
+        return DB::transaction(function () use ($requestId, $providerId, $newYuan, $actor) {
+            $provider = $this->find($requestId, $providerId);
+            if (!$this->canChangeCargo($provider)) {
+                throw new PagoProveedorException('El valor de carga ya no se puede cambiar: el pago 2 ya se registró o este proveedor no está fraccionado en yuanes.');
+            }
+
+            $newYuan = round($newYuan, 2);
+            $oldYuan = $this->cargoYuan($provider);
+            $paidYuan = $this->paidYuan($provider, $oldYuan);
+            if ($oldYuan <= 0 || $paidYuan <= 0) {
+                throw new PagoProveedorException('No hay un pago 1 en yuanes para recalcular el fraccionamiento.');
+            }
+            if (abs($newYuan - $oldYuan) < 0.005) {
+                throw new PagoProveedorException('El valor de carga no cambió.');
+            }
+            if ($newYuan <= $paidYuan) {
+                throw new PagoProveedorException('El nuevo valor de carga tiene que ser mayor que los ¥'.number_format($paidYuan, 2, '.', ',').' ya pagados.');
+            }
+
+            $paidUsd = $this->paidUsd($provider);
+            $oldUsd = (float) $provider->cargo_value_usd;
+            if ($paidUsd <= 0) {
+                $paidUsd = round($oldUsd * ($paidYuan / $oldYuan), 2);
+            }
+            $newUsd = round($oldUsd * ($newYuan / $oldYuan), 2);
+            if ($newUsd <= $paidUsd) {
+                throw new PagoProveedorException('El nuevo valor de carga no cubre lo ya pagado al proveedor.');
+            }
+
+            $oldPercent = (float) $provider->first_share_percent;
+            $percent1 = round($paidYuan / $newYuan * 100, 2);
+            $percent2 = round(100 - $percent1, 2);
+            $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+            $payments = is_array($summary['pagos_proveedor'] ?? null) ? $summary['pagos_proveedor'] : [];
+            $payments[0] = array_merge(is_array($payments[0] ?? null) ? $payments[0] : [], [
+                'numero' => 1,
+                'porcentaje' => $percent1,
+                'carga' => $paidUsd,
+                'yuan' => $paidYuan,
+            ]);
+            $payments[1] = array_merge(is_array($payments[1] ?? null) ? $payments[1] : [], [
+                'numero' => 2,
+                'porcentaje' => $percent2,
+                'carga' => round($newUsd - $paidUsd, 2),
+            ]);
+            unset($payments[1]['yuan']);
+            $summary['pagos_proveedor'] = array_values($payments);
+            $summary['rmb'] = $newYuan;
+            $summary['valor_carga_usd'] = $newUsd;
+
+            $provider->cargo_value_usd = $newUsd;
+            $provider->total_amount = round($newUsd + (float) $provider->bank_fee_amount + (float) $provider->admin_fee_amount, 2);
+            $provider->first_share_percent = $percent1;
+            $provider->second_share_percent = $percent2;
+            $provider->summary_json = $summary;
+            $provider->save();
+
+            $this->history->registrar(
+                PagoProveedorHistorial::ENTITY_REQUEST,
+                $requestId,
+                'Valor de carga actualizado',
+                $actor,
+                $provider->code_supplier
+                    .' · ¥'.number_format($oldYuan, 2, '.', ',').' ('.$this->porcentajeTexto($oldPercent).'%)'
+                    .' → ¥'.number_format($newYuan, 2, '.', ',')
+                    .'. El pago 1 (¥'.number_format($paidYuan, 2, '.', ',').') queda en '.$this->porcentajeTexto($percent1).'%'
+                    .'. El pago 2 queda en '.$this->porcentajeTexto($percent2).'% (¥'.number_format($newYuan - $paidYuan, 2, '.', ',').').'
+            );
+
+            return $this->reload($requestId);
+        });
+    }
+
+    public function canChangeCargo(PagoProveedorSolicitudProveedor $provider): bool
+    {
+        if ($provider->currency !== PagoProveedorCotizacionProveedor::CURRENCY_RMB) {
+            return false;
+        }
+        if ($provider->supplier_payment_mode !== PagoProveedorCotizacionProveedor::MODE_SPLIT) {
+            return false;
+        }
+        if (in_array($provider->status, [PagoProveedorSolicitudProveedor::STATUS_COMPLETED, PagoProveedorSolicitudProveedor::STATUS_CANCELLED], true)) {
+            return false;
+        }
+        if (in_array($provider->second_payment_choice, [PagoProveedorSolicitudProveedor::PAYMENT_CANCEL, PagoProveedorSolicitudProveedor::PAYMENT_REFUND], true)) {
+            return false;
+        }
+        $provider->loadMissing('ejecuciones');
+        $first = $provider->ejecuciones->contains(
+            fn (PagoProveedorEjecucion $execution) => (int) $execution->supplier_payment === PagoProveedorSolicitudProveedor::FIRST_INSTALLMENT
+        );
+        $second = $provider->ejecuciones->contains(
+            fn (PagoProveedorEjecucion $execution) => (int) $execution->supplier_payment > PagoProveedorSolicitudProveedor::FIRST_INSTALLMENT
+        );
+
+        return $first && !$second;
+    }
+
+    public function paidCargoYuan(PagoProveedorSolicitudProveedor $provider): float
+    {
+        $provider->loadMissing('ejecuciones');
+
+        return $this->paidYuan($provider, $this->cargoYuan($provider));
+    }
+
     public function decideSecondPayment(int $requestId, int $providerId, string $choice, ?string $reason, array $actor): PagoProveedorSolicitud
     {
         return DB::transaction(function () use ($requestId, $providerId, $choice, $reason, $actor) {
@@ -247,7 +357,7 @@ class PagoProveedorConfirmacionService
     }
 
     /**
-     * @return array{cargo: float, admin: float, total: float}
+     * @return array{cargo: float, admin: float, total: float, yuan: float|null}
      */
     public function paymentTwoRefund(PagoProveedorSolicitudProveedor $provider): array
     {
@@ -257,11 +367,17 @@ class PagoProveedorConfirmacionService
         $cargo = round((float) ($second['carga'] ?? 0), 2);
         // The admin fee is charged once per managed payment, so half of it belongs to payment 2 (RN-34, RN-124).
         $admin = round((float) ($summary['administrativa'] ?? 0) / 2, 2);
+        $first = is_array($payments[0] ?? null) ? $payments[0] : [];
+        $yuan = null;
+        if (isset($summary['rmb'], $first['yuan']) && (float) $first['yuan'] > 0) {
+            $yuan = round((float) $summary['rmb'] - (float) $first['yuan'], 2);
+        }
 
         return [
             'cargo' => $cargo,
             'admin' => $admin,
             'total' => round($cargo + $admin, 2),
+            'yuan' => $yuan,
         ];
     }
 
@@ -964,6 +1080,55 @@ class PagoProveedorConfirmacionService
     {
         return $provider->client_payment_mode === PagoProveedorCotizacionProveedor::MODE_SPLIT
             && (int) $provider->current_installment === PagoProveedorSolicitudProveedor::FIRST_INSTALLMENT;
+    }
+
+    private function cargoYuan(PagoProveedorSolicitudProveedor $provider): float
+    {
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        if (isset($summary['rmb']) && (float) $summary['rmb'] > 0) {
+            return round((float) $summary['rmb'], 2);
+        }
+        $provider->loadMissing('solicitud');
+        $rate = (float) ($provider->solicitud->exchange_rate ?? 0);
+
+        return $rate > 0 ? round((float) $provider->cargo_value_usd * $rate, 2) : 0.0;
+    }
+
+    private function paidYuan(PagoProveedorSolicitudProveedor $provider, float $oldYuan): float
+    {
+        $paid = 0.0;
+        foreach ($provider->ejecuciones as $execution) {
+            if ((int) $execution->supplier_payment !== PagoProveedorSolicitudProveedor::FIRST_INSTALLMENT) {
+                continue;
+            }
+            if ($execution->yuan_paid !== null && (float) $execution->yuan_paid > 0) {
+                $paid += (float) $execution->yuan_paid;
+            }
+        }
+        if ($paid > 0) {
+            return round($paid, 2);
+        }
+
+        return round($oldYuan * (float) $provider->first_share_percent / 100, 2);
+    }
+
+    private function paidUsd(PagoProveedorSolicitudProveedor $provider): float
+    {
+        $paid = 0.0;
+        foreach ($provider->ejecuciones as $execution) {
+            if ((int) $execution->supplier_payment === PagoProveedorSolicitudProveedor::FIRST_INSTALLMENT) {
+                $paid += (float) $execution->cargo_amount;
+            }
+        }
+
+        return round($paid, 2);
+    }
+
+    private function porcentajeTexto(float $valor): string
+    {
+        $texto = rtrim(rtrim(number_format($valor, 2, '.', ''), '0'), '.');
+
+        return $texto === '' ? '0' : $texto;
     }
 
     private function find(int $requestId, int $providerId): PagoProveedorSolicitudProveedor

@@ -244,6 +244,23 @@ class PagoProveedorEtapa1Controller extends Controller
         });
     }
 
+    public function cambiarValorCarga(Request $request, int $solicitudId, int $proveedorId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $solicitudId, $proveedorId) {
+            $actor = $this->autorizacion->exigirVentas($request->user());
+            $datos = $request->validate([
+                'valor_carga_rmb' => ['required', 'numeric', 'gt:0'],
+            ]);
+
+            return $this->datos(app(PagoProveedorConfirmacionService::class)->changeCargo(
+                $solicitudId,
+                $proveedorId,
+                (float) $datos['valor_carga_rmb'],
+                $actor
+            ));
+        });
+    }
+
     public function decidirPago(Request $request, int $solicitudId, int $proveedorId): JsonResponse
     {
         return $this->responder(function () use ($request, $solicitudId, $proveedorId) {

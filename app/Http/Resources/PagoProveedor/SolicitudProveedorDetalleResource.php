@@ -32,6 +32,8 @@ class SolicitudProveedorDetalleResource extends JsonResource
         $balance = $cancelled ? 0.0 : ($collecting ? $aprobacion->outstanding($provider) : $etapa1->balance($provider));
         $paid = $cancelled ? 0.0 : round($required - $balance, 2);
         $data = $provider->datos;
+        $confirmacion = app(PagoProveedorConfirmacionService::class);
+        $puedeCarga = !$cancelled && $confirmacion->canChangeCargo($provider);
         $title = $provider->supplier_name
             ? $provider->code_supplier . ' · ' . $provider->supplier_name
             : ($provider->code_supplier ?: 'Proveedor ' . $provider->position);
@@ -100,6 +102,8 @@ class SolicitudProveedorDetalleResource extends JsonResource
             'puede_registrar_diferencia' => !$cancelled && $collecting && $balance > PagoProveedorSolicitudProveedor::MONEY_EPSILON,
             'codigo_solicitud' => $provider->request_code,
             'puede_editar_etapa1' => (int) $provider->stage === PagoProveedorSolicitudProveedor::STAGE_DATA && !$cancelled,
+            'puede_editar_carga' => $puedeCarga,
+            'yuan_pagado' => $puedeCarga ? $confirmacion->paidCargoYuan($provider) : null,
             'datos' => $data ? [
                 'estado' => $data->status,
                 // Fecha en que se envió el formulario al cliente (#2174).
