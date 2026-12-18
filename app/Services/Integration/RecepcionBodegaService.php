@@ -54,7 +54,7 @@ class RecepcionBodegaService
 
     public function encontrar(int $orgId, int $proveedorId): ?CotizacionProveedor
     {
-        return $this->base($orgId)->where('contenedor_consolidado_cotizacion_proveedores.id', $proveedorId)->first();
+        return $this->base($orgId)->whereKey($proveedorId)->first();
     }
 
     public function archivo(int $orgId, int $proveedorId, int $archivoId): ?AlmacenInspection
@@ -182,11 +182,14 @@ class RecepcionBodegaService
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
     }
 
+    /**
+     * @return Builder<CotizacionProveedor>
+     */
     private function base(int $orgId): Builder
     {
         return CotizacionProveedor::query()
             ->with(['cotizacion', 'contenedor', 'inspectionAlmacen'])
-            ->where('contenedor_consolidado_cotizacion_proveedores.organizacion_id', $orgId)
+            ->where('organizacion_id', $orgId)
             ->where(function (Builder $q) {
                 $q->whereIn('estados_proveedor', ['R', 'INSPECTION', 'LOADED', 'NO LOADED'])
                     ->orWhere(function (Builder $medida) {

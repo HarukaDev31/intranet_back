@@ -6,6 +6,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use App\Models\CargaConsolidada\Concerns\SincronizaOrganizacionId;
 
+/**
+ * @property int $id
+ * @property int|null $id_proveedor
+ * @property string|null $file_name
+ * @property string|null $file_path
+ * @property string|null $file_type
+ * @property int|null $file_size
+ */
 class AlmacenInspection extends Model
 {
     use SincronizaOrganizacionId;
