@@ -17,6 +17,8 @@ return [
         'cotizaciones-resumen:update' => 'Actualizar (cliente, proveedores, costos y PDF) cotizaciones resumen en estado COTIZADO de su organización',
         'cotizaciones-resumen:update-state' => 'Cambiar el estado (COTIZADO/CONFIRMADO) de cotizaciones resumen de su organización',
         'cotizaciones-resumen:delete' => 'Eliminar (soft delete) cotizaciones resumen en estado COTIZADO de su organización',
+        'recepciones:read' => 'Consultar recepciones de bodega (CBM real, peso, bultos, fotos) de su organización',
+        'recepciones:webhook' => 'Registrar la URL que avisamos cuando entra carga a bodega',
     ],
 
     // Límites por defecto al crear un cliente (editables por cliente).

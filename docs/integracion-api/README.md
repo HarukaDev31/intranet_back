@@ -1,6 +1,6 @@
 # API de integración Probusiness — guía rápida
 
-Con esta API puedes **crear, listar, actualizar, confirmar y eliminar cotizaciones** de tu organización y **actualizar el código de proveedor** desde tu sistema.
+Con esta API puedes **crear, listar, actualizar, confirmar y eliminar cotizaciones** de tu organización, **actualizar el código de proveedor** y **consultar las recepciones de bodega** (CBM real, peso, bultos, fecha y fotos) desde tu sistema.
 
 | | |
 |---|---|
@@ -41,6 +41,11 @@ Cada endpoint requiere un *scope* (permiso) habilitado en tu token. Sin él: **4
 | `PUT /cotizaciones-resumen/{id}/estado` | `cotizaciones-resumen:update-state` | Confirmar o volver a cotizado |
 | `DELETE /cotizaciones-resumen/{id}` | `cotizaciones-resumen:delete` | Eliminar (solo si está `COTIZADO`) |
 | `PUT /proveedores/{id}/code-supplier` | `proveedores:update-code` | Cambiar el código de proveedor |
+| `GET /recepciones` | `recepciones:read` | Recepciones de bodega (CBM real, peso, bultos, fotos) |
+| `GET /recepciones/{id}` | `recepciones:read` | Una recepción, por id de proveedor |
+| `GET /recepciones/{id}/archivos/{archivoId}` | `recepciones:read` | URL de una foto o video de inspección |
+| `PUT /webhooks/recepciones` | `recepciones:webhook` | URL a la que avisamos cuando entra carga |
+| `DELETE /webhooks/recepciones` | `recepciones:webhook` | Dejar de avisar |
 
 ### 3.1 Listar — `GET /cotizaciones-resumen`
 
@@ -254,6 +259,56 @@ curl -X PUT "$BASE/proveedores/5150/code-supplier" \
 ```
 
 Reglas del código: letras **mayúsculas**, números y guiones (`ABC1-XYZ2-1`), 3–60 caracteres. No puede existir en **ningún** otro proveedor del sistema; si lo usa una cotización confirmada no se puede reutilizar (`409`).
+
+### 3.7 Recepciones de bodega — `GET /recepciones`
+
+Lo que se midió al llegar a bodega, **una fila por código de proveedor** (ese código es el shipping mark de los bultos). Solo entran cargas ya recibidas (estado recibido o con CBM real).
+
+Filtros opcionales: `code_supplier` (exacto; también acepta `shipping_mark` o `codigo`), `search` (código, proveedor o cliente), `fecha_desde` y `fecha_hasta` (`YYYY-MM-DD`, fecha de llegada), `page`, `per_page` (máx. 50).
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "$BASE/recepciones?code_supplier=ECU6-NODO1-1"
+```
+
+Cada ítem de `data[]`:
+
+| Campo | Significado |
+|---|---|
+| `id` | Id del proveedor. Sirve para pedir una foto |
+| `code_supplier`, `shipping_mark` | Código / shipping mark (el mismo valor) |
+| `cliente`, `consolidado`, `id_cotizacion` | A quién corresponde |
+| `cbm_real` | CBM medido en bodega |
+| `peso` | Peso medido (kg) |
+| `bultos` | Número de bultos recibidos |
+| `pallets` | Pallets, si se registraron |
+| `fecha_llegada` | Llegada a bodega (`YYYY-MM-DD`) |
+| `fotos[]` | Inspección: `id`, `nombre`, `tipo`, `bytes`, `url` para descargar |
+
+`GET /recepciones/{id}` devuelve la misma fila. `GET /recepciones/{id}/archivos/{archivoId}` devuelve solo esa foto (`data.url`). La `url` es el archivo; se descarga sin el token.
+
+### 3.8 Aviso al entrar carga — `PUT /webhooks/recepciones`
+
+```bash
+curl -X PUT "$BASE/webhooks/recepciones" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://tu-servidor.example/probusiness/recepciones"}'
+```
+
+La URL tiene que ser `https`. La respuesta trae `secret` **una sola vez**. En cada aviso hacemos `POST` con JSON:
+
+```json
+{ "evento": "recepcion.llegada", "data": { "id": 5150, "code_supplier": "ECU6-NODO1-1", "cbm_real": 1.2, "peso": 150, "bultos": 12, "fecha_llegada": "2026-12-17", "fotos": [] } }
+```
+
+- `recepcion.llegada`: la carga acaba de quedar recibida en bodega.
+- `recepcion.fotos`: se agregaron fotos o videos de inspección. `data` trae la recepción completa, incluidas las fotos.
+- `recepcion.actualizada`: se corrigió el CBM, el peso o los bultos de una carga que ya estaba recibida. Si el aviso se repite, actualiza por `data.id`.
+
+Headers: `X-Probusiness-Event` (el mismo `evento`) y `X-Probusiness-Signature` = HMAC-SHA256 del cuerpo, en hex, con el `secret`. Responde `2xx` en menos de 10 segundos. `DELETE /webhooks/recepciones` corta los avisos.
+
+Hay que habilitar los scopes `recepciones:read` y `recepciones:webhook` en el token de la organización (panel de acceso, API de integración). El ambiente de prueba es `https://qa-intranetback.probusiness.pe/api/integration/v1`, con un token distinto al de producción.
 
 ## 4. Errores
 
