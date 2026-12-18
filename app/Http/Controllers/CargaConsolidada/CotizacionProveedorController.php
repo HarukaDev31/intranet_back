@@ -19,6 +19,7 @@ use Carbon\Carbon;
 use App\Traits\UsesObjectStorage;
 use App\Traits\WhatsappTrait;
 use App\Models\ContenedorCotizacionProveedor;
+use App\Jobs\NotificarRecepcionBodegaJob;
 use App\Jobs\SendInspectionMediaJob;
 use App\Services\CargaConsolidada\CargaConsolidadaCacheService;
 use App\Services\CargaConsolidada\ReminderInicialWhatsappService;
@@ -1592,6 +1593,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
             }
             $estado = $proveedor->estados;
             $estadoProveedor = $proveedor->estados_proveedor;
+            $avisarMedicionActualizada = false;
             $idContenedor = $proveedor->id_contenedor;
             $idCotizacion = $proveedor->id_cotizacion;
             $supplierCode = $proveedor->code_supplier;
@@ -1850,7 +1852,15 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
                         Log::error('Error al disparar evento CotizacionChinaContacted: ' . $e->getMessage());
                     }
 
+                    $eraRecibido = (string) $proveedor->getOriginal('estados_proveedor') === $this->STATUS_RECIVED;
                     $proveedor->save();
+                    if (!empty($hasRecibidoMetrics) && !$eraRecibido) {
+                        try {
+                            NotificarRecepcionBodegaJob::dispatch((int) $proveedor->id, 'recepcion.llegada');
+                        } catch (\Throwable $e) {
+                            Log::error('No se pudo encolar el aviso de recepción: ' . $e->getMessage());
+                        }
+                    }
 
                     $usuariosAlmacen = $this->getUsersByGrupo(Usuario::ROL_COORDINACION);
                     $ids = array_column($usuariosAlmacen, 'ID_Usuario');
@@ -1859,6 +1869,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
                         : 'Se ha actualizado el proveedor con codigo de proveedor ' . $supplierCode . ' a estado CONTACTADO';
                 } else {
                     $message = "Se ha actualizado la cantidad de cajas y volumen total de china del proveedor con codigo de proveedor " . $supplierCode . " a " . $data['qty_box_china'] . " cajas y " . $data['cbm_total_china'] . " m3";
+                    $avisarMedicionActualizada = true;
                 }
                 if (isset($hasRecibidoMetrics) && $hasRecibidoMetrics) {
                     $this->promoteContenedorToRecibiendoIfPendiente($idContenedor);
@@ -1944,6 +1955,13 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
             // Actualizaciones masivas restantes
             if (!empty($data)) {
                 $proveedor->update($data);
+            }
+            if (!empty($avisarMedicionActualizada)) {
+                try {
+                    NotificarRecepcionBodegaJob::dispatch((int) $proveedor->id, 'recepcion.actualizada');
+                } catch (\Throwable $e) {
+                    Log::error('No se pudo encolar el aviso de recepción actualizada: ' . $e->getMessage());
+                }
             }
 
             if ($excelConfStatusChangedToRevisado) {
@@ -3125,6 +3143,11 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
                 ], 400);
             }
             Log::info('Inspección guardada correctamente', ['idProveedor' => $idProveedor, 'idCotizacion' => $idCotizacion]);
+            try {
+                NotificarRecepcionBodegaJob::dispatch((int) $idProveedor, 'recepcion.fotos');
+            } catch (\Throwable $e) {
+                Log::error('No se pudo encolar el aviso de fotos de recepción: ' . $e->getMessage());
+            }
             $this->validateToSendInspectionMessage($idProveedor, $idCotizacion);
             return response()->json([
                 'success' => true,

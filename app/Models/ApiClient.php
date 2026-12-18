@@ -36,11 +36,13 @@ class ApiClient extends Model
         'revoked_at',
         'last_used_at',
         'last_used_ip',
+        'webhook_recepcion_url',
+        'webhook_recepcion_secret',
         'created_by',
     ];
 
-    /** Nunca se serializa el hash del token. */
-    protected $hidden = ['token_hash'];
+    /** Nunca se serializa el hash del token ni el secreto del aviso. */
+    protected $hidden = ['token_hash', 'webhook_recepcion_secret'];
 
     protected $casts = [
         'organizacion_id' => 'integer',

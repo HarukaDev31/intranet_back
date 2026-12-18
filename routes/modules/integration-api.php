@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Integration\CotizacionResumenIntegracionController;
 use App\Http\Controllers\Api\Integration\ProveedorCodigoIntegracionController;
+use App\Http\Controllers\Api\Integration\RecepcionBodegaIntegracionController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -43,4 +44,26 @@ Route::prefix('integration/v1')->group(function () {
         ->whereNumber('id')
         ->middleware('api.client:proveedores:update-code')
         ->name('integration.proveedores.code-supplier');
+
+    Route::get('recepciones', [RecepcionBodegaIntegracionController::class, 'listar'])
+        ->middleware('api.client:recepciones:read')
+        ->name('integration.recepciones.listar');
+
+    Route::get('recepciones/{id}', [RecepcionBodegaIntegracionController::class, 'ver'])
+        ->whereNumber('id')
+        ->middleware('api.client:recepciones:read')
+        ->name('integration.recepciones.ver');
+
+    Route::get('recepciones/{id}/archivos/{archivoId}', [RecepcionBodegaIntegracionController::class, 'archivo'])
+        ->whereNumber(['id', 'archivoId'])
+        ->middleware('api.client:recepciones:read')
+        ->name('integration.recepciones.archivo');
+
+    Route::put('webhooks/recepciones', [RecepcionBodegaIntegracionController::class, 'guardarWebhook'])
+        ->middleware('api.client:recepciones:webhook')
+        ->name('integration.recepciones.webhook');
+
+    Route::delete('webhooks/recepciones', [RecepcionBodegaIntegracionController::class, 'quitarWebhook'])
+        ->middleware('api.client:recepciones:webhook')
+        ->name('integration.recepciones.webhook.quitar');
 });
