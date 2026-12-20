@@ -5,7 +5,7 @@ use App\Http\Controllers\PublicSite\LandingConsolidadoDeparturesController;
 
 /*
 | API pública (solo lectura): próximas fechas de cierre de contenedores
-| pendientes (estado_china = PENDIENTE) para landing Astro.
+| de Pro Business (org 1) en PENDIENTE o RECIBIENDO, para landing Astro.
 | Autenticación: Authorization: Bearer {LANDING_CONSOLIDADO_FORM_TOKEN}
 */
 Route::prefix('public')->group(function () {
