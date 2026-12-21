@@ -109,7 +109,7 @@
         <div class="section small">
             <p><strong>Partes:</strong> Este acuerdo se celebra entre:</p>
             <p><strong>PRO MUNDO COMEX SAC</strong>, con RUC 20612452432, con domicilio de oficina administrativa en Av. Nicolas de Arriola 314, piso 11 oficina #3, Santa Catalina, La Victoria, en adelante referido como <strong>"EL GESTOR"</strong>.</p>
-            <p><strong>NOMBRES Y APELLIDOS / RAZÓN SOCIAL:</strong> {{ $cliente_nombre ?? 'EL CLIENTE' }}, con DNI {{ $cliente_documento ?? 'XXXXXXXX' }}, participante del <strong>CONSOLIDADO {{ $carga ?? '' }}</strong>, en adelante referido como <strong>"EL CLIENTE"</strong>.</p>
+            <p><strong>NOMBRES Y APELLIDOS / RAZÓN SOCIAL:</strong> {{ $cliente_nombre ?? 'EL CLIENTE' }}, con {{ strlen(preg_replace('/\D/', '', (string) ($cliente_documento ?? ''))) === 11 ? 'RUC' : 'DNI' }} {{ $cliente_documento ?? 'XXXXXXXX' }}, participante del <strong>CONSOLIDADO {{ $carga ?? '' }}</strong>, en adelante referido como <strong>"EL CLIENTE"</strong>.</p>
         </div>
 
         <div class="section">
@@ -300,7 +300,7 @@
                     </tr>
                     <tr class="sig-row-names">
                         <td style="width:50%; text-align:center;">
-                            <div class="sig-names">{{ $cliente_nombre ?? 'NOMBRE APELLIDOS' }}<br>{{ $cliente_documento ?? 'DNI' }}<br><strong>EL CLIENTE</strong></div>
+                            <div class="sig-names">{{ $cliente_nombre ?? 'NOMBRE APELLIDOS' }}<br>{{ $cliente_documento ? (strlen(preg_replace('/\D/', '', (string) $cliente_documento)) === 11 ? 'RUC ' : 'DNI ') . $cliente_documento : 'DNI' }}<br><strong>EL CLIENTE</strong></div>
                         </td>
                         <td style="width:50%; text-align:center;">
                             <div class="sig-names">PATRICIA ALBAN HIDALGO<br>PRO MUNDO COMEX S.A.C.<br>20612452432<br>(Gerente General)<br><strong>EL GESTOR</strong></div>
