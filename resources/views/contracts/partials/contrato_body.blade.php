@@ -39,7 +39,7 @@
             @endphp
             <p>{!! $partesCliente !!}</p>
         @else
-            <p><strong>NOMBRES Y APELLIDOS / RAZÓN SOCIAL:</strong> {{ $cliente_nombre ?? 'EL CLIENTE' }}, con DNI {{ $cliente_documento ?? 'XXXXXXXX' }}, participante del <strong>CONSOLIDADO {{ $carga ?? '' }}</strong>, en adelante referido como <strong>"EL CLIENTE"</strong>.</p>
+            <p><strong>NOMBRES Y APELLIDOS / RAZÓN SOCIAL:</strong> {{ $cliente_nombre ?? 'EL CLIENTE' }}, con {{ strlen(preg_replace('/\D/', '', (string) ($cliente_documento ?? ''))) === 11 ? 'RUC' : 'DNI' }} {{ $cliente_documento ?? 'XXXXXXXX' }}, participante del <strong>CONSOLIDADO {{ $carga ?? '' }}</strong>, en adelante referido como <strong>"EL CLIENTE"</strong>.</p>
         @endif
     </div>
 
@@ -279,7 +279,7 @@
                             <strong>EL CLIENTE</strong>
                         </div>
                     @else
-                        <div class="sig-names">{{ $cliente_nombre ?? 'NOMBRE APELLIDOS' }}<br>{{ $cliente_documento ?? 'DNI' }}<br><strong>EL CLIENTE</strong></div>
+                        <div class="sig-names">{{ $cliente_nombre ?? 'NOMBRE APELLIDOS' }}<br>{{ $cliente_documento ? (strlen(preg_replace('/\D/', '', (string) $cliente_documento)) === 11 ? 'RUC ' : 'DNI ') . $cliente_documento : 'DNI' }}<br><strong>EL CLIENTE</strong></div>
                     @endif
                 </td>
                 <td style="width:50%; text-align:center;">
