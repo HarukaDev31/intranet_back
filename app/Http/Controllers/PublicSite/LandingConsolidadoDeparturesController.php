@@ -4,6 +4,7 @@ namespace App\Http\Controllers\PublicSite;
 
 use App\Http\Controllers\Controller;
 use App\Models\CargaConsolidada\Contenedor;
+use App\Models\Usuario;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -13,6 +14,8 @@ class LandingConsolidadoDeparturesController extends Controller
 {
     /**
      * Próximas fechas de cierre de contenedores abiertos (estado_china PENDIENTE o RECIBIENDO).
+     * Solo consolidados de Pro Business (org 1): el endpoint es público y, sin usuario,
+     * OrganizacionScope no filtra; sin este recorte entrarían cierres de socios.
      * Protegido con middleware landing.consolidado.form_token (Bearer).
      * Resultado cacheado 1h para no golpear la BD en cada build/deploy de la landing.
      */
@@ -21,8 +24,9 @@ class LandingConsolidadoDeparturesController extends Controller
         $limit = (int) $request->query('limit', 2);
         $limit = max(1, min($limit, 6));
 
-        $data = Cache::remember("landing_consolidado:next_departures:v3:{$limit}", 3600, function () use ($limit) {
+        $data = Cache::remember("landing_consolidado:next_departures:v4:{$limit}", 3600, function () use ($limit) {
             return Contenedor::query()
+                ->where('organizacion_id', Usuario::ID_ORGANIZACION_ADMIN)
                 ->whereIn('estado_china', [Contenedor::CONTEDOR_PENDIENTE, 'RECIBIENDO'])
                 ->where('empresa', '!=', 1)
                 ->whereNotNull('f_cierre')
