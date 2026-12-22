@@ -395,7 +395,7 @@ class PagoProveedorCambioCargaService
     {
         $this->writePaymentAmounts($provider, $preview);
         $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
-        $summary['tc_pago1'] = (float) ($provider->solicitud?->exchange_rate ?? 0);
+        $summary['tc_pago1'] = (float) ($provider->solicitud->exchange_rate ?? 0);
         $provider->second_payment_choice = PagoProveedorSolicitudProveedor::CHOICE_PROCEED;
         $provider->decision_due_at = null;
 
@@ -537,7 +537,7 @@ class PagoProveedorCambioCargaService
         $provider->loadMissing(['solicitud', 'solicitud.proveedores', 'aplicaciones']);
         $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
         $rmb = $provider->currency === PagoProveedorCotizacionProveedor::CURRENCY_RMB;
-        $rate = (float) ($provider->solicitud?->exchange_rate ?? 0);
+        $rate = (float) ($provider->solicitud->exchange_rate ?? 0);
         $valorAntes = $rmb ? (float) ($summary['rmb'] ?? 0) : (float) $provider->cargo_value_usd;
         if ($valorAntes <= 0 && $rmb && $rate > 0) {
             $valorAntes = round((float) $provider->cargo_value_usd * $rate, 2);
@@ -601,7 +601,7 @@ class PagoProveedorCambioCargaService
         }
         $sum = 0.0;
         $count = 0;
-        foreach ($provider->solicitud?->proveedores ?? [] as $other) {
+        foreach ($provider->solicitud->proveedores ?? [] as $other) {
             if ($other->currency !== PagoProveedorCotizacionProveedor::CURRENCY_RMB || !$other->charges_bank_fee) {
                 continue;
             }
@@ -709,7 +709,7 @@ class PagoProveedorCambioCargaService
 
     private function texto(PagoProveedorSolicitudProveedor $provider, PagoProveedorCambioCarga $change): string
     {
-        $nombre = $this->primerNombre((string) ($provider->solicitud?->client_name ?? ''));
+        $nombre = $this->primerNombre((string) ($provider->solicitud->client_name ?? ''));
         $prov = $this->proveedorLabel($provider);
         $antes = $this->montoMoneda((float) $change->valor_antes, $change->moneda);
         $despues = $this->montoMoneda((float) $change->valor_nuevo, $change->moneda);
@@ -760,7 +760,7 @@ class PagoProveedorCambioCargaService
 
     private function textoExacto(PagoProveedorSolicitudProveedor $provider, PagoProveedorCambioCarga $change): string
     {
-        $nombre = $this->primerNombre((string) ($provider->solicitud?->client_name ?? ''));
+        $nombre = $this->primerNombre((string) ($provider->solicitud->client_name ?? ''));
         $monto = '$'.number_format(abs((float) $change->reembolso_exacto), 2, '.', ',');
         if ((float) $change->reembolso_exacto < -0.005) {
             return "Hola, {$nombre} 🙋🏻‍♀️\n💰 Ya pagamos a tu proveedor y, con el tipo de cambio aplicado, queda una diferencia a pagar de *{$monto}*.";
@@ -784,7 +784,7 @@ class PagoProveedorCambioCargaService
         $provider->loadMissing('solicitud');
         $y = 96;
         $lines = [
-            'Cliente: '.$this->ascii((string) ($provider->solicitud?->client_name ?? '')),
+            'Cliente: '.$this->ascii((string) ($provider->solicitud->client_name ?? '')),
             'Proveedor: '.$this->ascii($this->proveedorLabel($provider)),
             'Fecha: '.optional($change->created_at)->timezone('America/Lima')->format('d/m/Y'),
             'Valor de carga: '.$this->montoMoneda((float) $change->valor_antes, $change->moneda).' -> '.$this->montoMoneda((float) $change->valor_nuevo, $change->moneda),
