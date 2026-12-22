@@ -111,7 +111,9 @@ class PagoProveedorConfirmacionService
             if ($rate <= 0) {
                 throw new PagoProveedorException('El tipo de cambio debe ser mayor a 0.');
             }
-            $pending = $solicitud->proveedores->contains(fn (PagoProveedorSolicitudProveedor $provider) => $provider->exchange_rate_pending);
+            // El pago 2 con cambio de valor de carga tiene su propio paso de tipo de cambio.
+            $waitsForPaymentTwo = fn (PagoProveedorSolicitudProveedor $provider) => !empty($provider->summary_json['pago2_tc_pendiente'] ?? null);
+            $pending = $solicitud->proveedores->contains(fn (PagoProveedorSolicitudProveedor $provider) => $provider->exchange_rate_pending && !$waitsForPaymentTwo($provider));
             if (!$pending) {
                 throw new PagoProveedorException('No hay una cuota 2 esperando tipo de cambio.');
             }
@@ -119,7 +121,7 @@ class PagoProveedorConfirmacionService
             $solicitud->exchange_rate_confirmed = true;
             $solicitud->save();
             foreach ($solicitud->proveedores as $provider) {
-                if (!$provider->exchange_rate_pending) {
+                if (!$provider->exchange_rate_pending || $waitsForPaymentTwo($provider)) {
                     continue;
                 }
                 $provider->exchange_rate_pending = false;
@@ -1034,6 +1036,10 @@ class PagoProveedorConfirmacionService
 
     private function exchangeDue(PagoProveedorSolicitudProveedor $provider): float
     {
+        $net = app(PagoProveedorCambioCargaService::class)->netToCollect($provider);
+        if ($net !== null) {
+            return $net;
+        }
         $due = 0.0;
         foreach ($provider->ejecuciones as $execution) {
             if ($execution->exchange_result === PagoProveedorEjecucion::RESULT_COLLECT) {
