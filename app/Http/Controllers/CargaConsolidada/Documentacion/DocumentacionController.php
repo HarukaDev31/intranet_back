@@ -11,6 +11,7 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\CargaConsolidada\CotizacionProveedor;
 use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\CargaConsolidada\DocumentacionFile;
+use App\Models\ChinaCaja\ChinaContainerStage;
 use App\Models\Usuario;
 use App\Models\Notificacion;
 use Illuminate\Support\Facades\Auth;
@@ -161,6 +162,9 @@ class DocumentacionController extends Controller
                 $folders = $this->sortAdminDocumentacionFolders($folders);
             }
 
+            // El BL que China sube en las etapas del contenedor se muestra en la carpeta si esta no tiene uno propio.
+            $etapaChina = $esContenedorSocio ? ChinaContainerStage::query()->where('container_id', $id)->first() : null;
+
             $result = [];
             foreach ($folders as $folder) {
                 $esPackingChina = $this->esFolderPackingListChina($folder, $esContenedorSocio);
@@ -212,7 +216,7 @@ class DocumentacionController extends Controller
                         $folderData['file_url'] = null;
                     }
                     $folderData['type'] = null;
-                    $result[] = $folderData;
+                    $result[] = array_merge($folderData, $this->blDesdeChina($etapaChina, (string) $folder->folder_name));
                 }
             }
 
@@ -232,6 +236,31 @@ class DocumentacionController extends Controller
                 'message' => 'Error al obtener carpetas de documentación: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Archivo de China para las carpetas «BL draft» y «BL final». Solo se lee: se reemplaza o quita desde China.
+     *
+     * @return array<string, mixed>
+     */
+    private function blDesdeChina(?ChinaContainerStage $etapa, string $carpeta): array
+    {
+        $tipo = ['bl draft' => 'bl_draft', 'bl final' => 'bl_official'][strtolower(trim($carpeta))] ?? null;
+        if ($etapa === null || $tipo === null) {
+            return [];
+        }
+        $path = (string) $etapa->getAttribute($tipo . '_path');
+        if ($path === '') {
+            return [];
+        }
+        $nombre = (string) $etapa->getAttribute($tipo . '_name');
+
+        return [
+            'file_url' => $this->cdnStorageUrl($path),
+            'type' => strtolower(pathinfo($nombre !== '' ? $nombre : $path, PATHINFO_EXTENSION)),
+            'desde_china' => true,
+            'nombre_china' => $nombre !== '' ? $nombre : null,
+        ];
     }
 
     /**
