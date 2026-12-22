@@ -261,6 +261,103 @@ class PagoProveedorEtapa1Controller extends Controller
         });
     }
 
+    public function vistaPreviaCambioCarga(Request $request, int $solicitudId, int $proveedorId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $solicitudId, $proveedorId) {
+            $this->autorizacion->exigirVentas($request->user());
+            $datos = $request->validate([
+                'kind' => ['required', 'in:pago2,cuota2'],
+                'valor_nuevo' => ['nullable', 'numeric', 'gt:0'],
+                'tipo_cambio' => ['nullable', 'numeric', 'gt:0'],
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'data' => app(\App\Services\PagoProveedor\PagoProveedorCambioCargaService::class)->preview(
+                    $solicitudId,
+                    $proveedorId,
+                    $datos['kind'],
+                    isset($datos['valor_nuevo']) ? (float) $datos['valor_nuevo'] : null,
+                    isset($datos['tipo_cambio']) ? (float) $datos['tipo_cambio'] : null
+                ),
+            ]);
+        });
+    }
+
+    public function guardarCambioCarga(Request $request, int $solicitudId, int $proveedorId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $solicitudId, $proveedorId) {
+            $actor = $this->autorizacion->exigirVentas($request->user());
+            $datos = $request->validate([
+                'kind' => ['required', 'in:pago2,cuota2'],
+                'valor_nuevo' => ['required', 'numeric', 'gt:0'],
+                'tipo_cambio' => ['nullable', 'numeric', 'gt:0'],
+                'motivo' => ['required', 'in:agrego,elimino,precio,otros'],
+                'motivo_texto' => ['nullable', 'string', 'max:150'],
+                'proforma' => ['required', 'file', 'max:10240'],
+            ]);
+
+            return $this->datos(app(\App\Services\PagoProveedor\PagoProveedorCambioCargaService::class)->apply(
+                $solicitudId,
+                $proveedorId,
+                $datos['kind'],
+                (float) $datos['valor_nuevo'],
+                isset($datos['tipo_cambio']) ? (float) $datos['tipo_cambio'] : null,
+                $datos['motivo'],
+                $datos['motivo_texto'] ?? null,
+                $request->file('proforma'),
+                $actor
+            ));
+        });
+    }
+
+    public function confirmarTipoCambioPago2(Request $request, int $solicitudId, int $proveedorId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $solicitudId, $proveedorId) {
+            $actor = $this->autorizacion->exigirVentas($request->user());
+            $datos = $request->validate([
+                'tipo_cambio' => ['required', 'numeric', 'gt:0'],
+            ]);
+
+            return $this->datos(app(\App\Services\PagoProveedor\PagoProveedorCambioCargaService::class)->confirmPaymentRate(
+                $solicitudId,
+                $proveedorId,
+                (float) $datos['tipo_cambio'],
+                $actor
+            ));
+        });
+    }
+
+    public function mensajeCambioCarga(Request $request, int $solicitudId, int $proveedorId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $solicitudId, $proveedorId) {
+            $this->autorizacion->exigirVentas($request->user());
+
+            return response()->json([
+                'success' => true,
+                'data' => app(\App\Services\PagoProveedor\PagoProveedorCambioCargaService::class)->messagePreview(
+                    $solicitudId,
+                    $proveedorId,
+                    $request->boolean('exacto')
+                ),
+            ]);
+        });
+    }
+
+    public function enviarCambioCarga(Request $request, int $solicitudId, int $proveedorId): JsonResponse
+    {
+        return $this->responder(function () use ($request, $solicitudId, $proveedorId) {
+            $actor = $this->autorizacion->exigirVentas($request->user());
+
+            return $this->datos(app(\App\Services\PagoProveedor\PagoProveedorCambioCargaService::class)->markSent(
+                $solicitudId,
+                $proveedorId,
+                $actor,
+                $request->boolean('exacto')
+            ));
+        });
+    }
+
     public function decidirPago(Request $request, int $solicitudId, int $proveedorId): JsonResponse
     {
         return $this->responder(function () use ($request, $solicitudId, $proveedorId) {

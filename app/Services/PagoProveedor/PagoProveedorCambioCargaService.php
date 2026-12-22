@@ -1,0 +1,960 @@
+<?php
+
+namespace App\Services\PagoProveedor;
+
+use App\Exceptions\PagoProveedorException;
+use App\Models\PagoProveedor\PagoProveedorCambioCarga;
+use App\Models\PagoProveedor\PagoProveedorCotizacionProveedor;
+use App\Models\PagoProveedor\PagoProveedorEjecucion;
+use App\Models\PagoProveedor\PagoProveedorHistorial;
+use App\Models\PagoProveedor\PagoProveedorReembolso;
+use App\Models\PagoProveedor\PagoProveedorSolicitud;
+use App\Models\PagoProveedor\PagoProveedorSolicitudProveedor;
+use App\Traits\FileTrait;
+use App\Traits\UsesObjectStorage;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+
+class PagoProveedorCambioCargaService
+{
+    use FileTrait;
+    use UsesObjectStorage;
+
+    public function __construct(
+        private readonly PagoProveedorHistorialService $history,
+        private readonly PagoProveedorConfiguracionService $configuration,
+    ) {
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function preview(int $requestId, int $providerId, string $kind, ?float $nuevo, ?float $tc): array
+    {
+        $provider = $this->find($requestId, $providerId);
+        $this->assertCanChange($provider, $kind);
+        $input = $this->input($provider, $kind, $nuevo, $tc);
+        $calc = $kind === PagoProveedorCambioCarga::KIND_INSTALLMENT
+            ? $this->calculator()->cuota2($input)
+            : $this->calculator()->pago2($input);
+        $calc['contexto'] = $this->context($provider, $kind);
+
+        return $calc;
+    }
+
+    /**
+     * @param  array{id: int|null, nombre: string, area: string}  $actor
+     */
+    public function apply(int $requestId, int $providerId, string $kind, float $nuevo, ?float $tc, string $motivo, ?string $motivoTexto, UploadedFile $proforma, array $actor): PagoProveedorSolicitud
+    {
+        return DB::transaction(function () use ($requestId, $providerId, $kind, $nuevo, $tc, $motivo, $motivoTexto, $proforma, $actor) {
+            $provider = $this->find($requestId, $providerId, true);
+            $this->assertCanChange($provider, $kind);
+            $this->assertMotivo($motivo, $motivoTexto);
+            $preview = $this->preview($requestId, $providerId, $kind, $nuevo, $tc);
+            if (empty($preview['ok'])) {
+                throw new PagoProveedorException((string) ($preview['message'] ?? 'No se puede guardar el cambio.'));
+            }
+
+            $version = (int) PagoProveedorCambioCarga::query()->where('request_provider_id', $provider->id)->max('version');
+            $version = $version > 0 ? $version + 1 : 2;
+            $code = (string) ($provider->code_supplier ?: 'PROVEEDOR');
+            $ext = strtolower($proforma->getClientOriginalExtension() ?: 'pdf');
+            $uploaded = $proforma->getClientOriginalName();
+            $oldName = $provider->proforma_name ?: ('proforma_v1_'.$code.'.'.$this->extensionOf((string) $provider->proforma_name));
+            if ($version === 2 && $provider->proforma_name && !str_starts_with((string) $provider->proforma_name, 'proforma_v1_')) {
+                $oldName = 'proforma_v1_'.$code.'.'.$this->extensionOf((string) $provider->proforma_name);
+                $provider->proforma_name = $oldName;
+            }
+            $newName = 'proforma_v'.$version.'_'.$code.'.'.$ext;
+            $path = $this->storageFinalizeCdnPath($this->storageStoreUpload(
+                $proforma,
+                'pago-proveedor/proformas',
+                'proforma-'.$provider->id.'-v'.$version.'.'.$ext
+            ));
+
+            $row = PagoProveedorCambioCarga::query()->create([
+                'request_id' => $requestId,
+                'request_provider_id' => $provider->id,
+                'kind' => $kind,
+                'version' => $version,
+                'valor_antes' => $preview['valor_antes'],
+                'valor_nuevo' => $preview['valor_nuevo'],
+                'moneda' => $preview['moneda'],
+                'tipo_cambio' => $preview['tc_hoy'],
+                'motivo' => $motivo,
+                'motivo_texto' => $motivo === PagoProveedorCambioCarga::MOTIVO_OTROS ? mb_substr(trim((string) $motivoTexto), 0, 150) : null,
+                'proforma_anterior_path' => $provider->proforma_path,
+                'proforma_anterior_nombre' => $oldName,
+                'proforma_nueva_path' => $path,
+                'proforma_nueva_nombre' => $newName,
+                'proforma_subida_nombre' => $uploaded,
+                'resultado' => $preview['tipo'],
+                'monto' => $preview['monto'],
+                'detalle_json' => $preview,
+                'aviso_pendiente' => true,
+                'aviso_enviado' => false,
+                'aviso_plantilla' => $this->plantillaInicial($kind, (string) $preview['tipo']),
+                'user_id' => $actor['id'],
+                'user_name' => $actor['nombre'],
+            ]);
+
+            $provider->proforma_path = $path;
+            $provider->proforma_name = $newName;
+            if ($kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+                $this->applyInstallment($provider, $preview, $row, $actor);
+            } else {
+                $this->applyPayment($provider, $preview, $row, $actor);
+            }
+
+            return $this->reload($requestId);
+        });
+    }
+
+    /**
+     * @param  array{id: int|null, nombre: string, area: string}  $actor
+     */
+    public function confirmPaymentRate(int $requestId, int $providerId, float $rate, array $actor): PagoProveedorSolicitud
+    {
+        return DB::transaction(function () use ($requestId, $providerId, $rate, $actor) {
+            if ($rate <= 0) {
+                throw new PagoProveedorException('El tipo de cambio debe ser mayor a 0.');
+            }
+            $provider = $this->find($requestId, $providerId, true);
+            $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+            if (empty($summary['pago2_tc_pendiente'])) {
+                throw new PagoProveedorException('No hay un tipo de cambio del pago 2 por confirmar.');
+            }
+            $change = $this->latest($provider);
+            if (!$change) {
+                throw new PagoProveedorException('No hay un cambio de valor de carga.');
+            }
+            $beforeRate = (float) ($change->tipo_cambio_confirmado ?: $change->tipo_cambio);
+            $beforeTotal = (float) $change->monto;
+            $summary['pago2_tc_pendiente'] = false;
+            $provider->summary_json = $summary;
+            $provider->exchange_rate_pending = false;
+
+            if (abs($rate - $beforeRate) > 0.00005) {
+                $input = $this->input($provider, PagoProveedorCambioCarga::KIND_PAYMENT, (float) $change->valor_nuevo, $rate);
+                $input['valor_antes'] = (float) $change->valor_antes;
+                $input['pago2_usd_antes'] = (float) (($change->detalle_json['pago2_usd_antes'] ?? $input['pago2_usd_antes']));
+                $input['recalculo'] = true;
+                $preview = $this->calculator()->pago2($input);
+                if (empty($preview['ok'])) {
+                    throw new PagoProveedorException((string) ($preview['message'] ?? 'No se pudo recalcular el pago 2.'));
+                }
+                $this->writePaymentAmounts($provider, $preview);
+                $change->tipo_cambio_confirmado = round($rate, 4);
+                $change->monto = $preview['monto'];
+                $change->detalle_json = $preview;
+                $change->resultado = $preview['tipo'];
+                if (!$change->aviso_enviado) {
+                    $change->aviso_plantilla = $this->plantillaInicial(PagoProveedorCambioCarga::KIND_PAYMENT, (string) $preview['tipo']);
+                    $change->aviso_pendiente = true;
+                } else {
+                    $change->aviso_plantilla = '7';
+                    $change->aviso_pendiente = true;
+                    $detail = $change->detalle_json;
+                    $detail['total_antes_dep'] = $beforeTotal;
+                    $detail['tc_nuevo'] = round($rate, 4);
+                    $change->detalle_json = $detail;
+                }
+                $change->save();
+                $this->history->registrar(
+                    PagoProveedorHistorial::ENTITY_REQUEST,
+                    $requestId,
+                    'Tipo de cambio del pago 2',
+                    $actor,
+                    '1 USD = '.round($rate, 4).' RMB. Total a depositar $'.number_format((float) $preview['monto'], 2, '.', '')
+                );
+            } else {
+                $change->tipo_cambio_confirmado = round($rate, 4);
+                $change->save();
+                $provider->save();
+                $this->history->registrar(PagoProveedorHistorial::ENTITY_REQUEST, $requestId, 'Tipo de cambio del pago 2', $actor, 'Confirmado 1 USD = '.round($rate, 4).' RMB');
+            }
+
+            return $this->reload($requestId);
+        });
+    }
+
+    /**
+     * Recalcula la cuota 2 cuando Ventas confirma un tipo de cambio distinto al del cambio de valor.
+     *
+     * @param  array{id: int|null, nombre: string, area: string}  $actor
+     */
+    public function afterInstallmentRate(PagoProveedorSolicitudProveedor $provider, float $rate, array $actor): void
+    {
+        $change = $this->latest($provider);
+        if (!$change || $change->kind !== PagoProveedorCambioCarga::KIND_INSTALLMENT || $change->resultado === PagoProveedorCambioCargaCalculo::RESULT_CANCEL) {
+            return;
+        }
+        $before = (float) ($change->tipo_cambio_confirmado ?: $change->tipo_cambio);
+        $beforeTotal = (float) $change->monto;
+        $change->tipo_cambio_confirmado = round($rate, 4);
+        if ($before > 0 && abs($rate - $before) > 0.00005) {
+            $input = $this->input($provider, PagoProveedorCambioCarga::KIND_INSTALLMENT, (float) $change->valor_nuevo, $rate);
+            $input['valor_antes'] = (float) $change->valor_antes;
+            $input['cuota2_usd_antes'] = (float) (($change->detalle_json['cuota2_usd_antes'] ?? $input['cuota2_usd_antes']));
+            $input['total_cuota2_antes'] = (float) (($change->detalle_json['total_antes'] ?? $input['total_cuota2_antes']));
+            $input['recalculo'] = true;
+            $preview = $this->calculator()->cuota2($input);
+            if (!empty($preview['ok'])) {
+                $this->writeInstallmentAmounts($provider, $preview);
+                $change->monto = $preview['total_nuevo'];
+                $detail = $preview;
+                $detail['total_antes_dep'] = $beforeTotal;
+                $detail['tc_nuevo'] = round($rate, 4);
+                $change->detalle_json = $detail;
+                $change->aviso_plantilla = $change->aviso_enviado ? '8' : '4';
+                $change->aviso_pendiente = true;
+                $this->history->registrar(
+                    PagoProveedorHistorial::ENTITY_REQUEST,
+                    (int) $provider->request_id,
+                    'Tipo de cambio de la cuota 2 actualizado',
+                    $actor,
+                    'La cuota 2 pasa de $'.number_format($beforeTotal, 2, '.', '').' a $'.number_format((float) $preview['total_nuevo'], 2, '.', '')
+                );
+            }
+        }
+        $change->save();
+    }
+
+    public function settleAfterPayment(PagoProveedorSolicitudProveedor $provider, PagoProveedorEjecucion $execution, array $actor): void
+    {
+        $change = $this->latest($provider);
+        if (!$change || $change->kind !== PagoProveedorCambioCarga::KIND_PAYMENT) {
+            return;
+        }
+        if ($change->resultado !== PagoProveedorCambioCargaCalculo::RESULT_REFUND || $change->reembolso_exacto !== null) {
+            return;
+        }
+        if ((int) $execution->supplier_payment !== 2) {
+            return;
+        }
+        $tolerance = (float) $this->configuration->value(PagoProveedorSolicitudProveedor::SETTING_TOLERANCE, 1);
+        $exact = $this->calculator()->reembolsoExacto((float) $change->monto, (float) $execution->exchange_difference_usd, $tolerance);
+        $change->reembolso_exacto = $exact['firmado'];
+        $change->aviso_exacto_pendiente = true;
+        $change->save();
+
+        $provider->refunds()
+            ->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)
+            ->where('status', PagoProveedorReembolso::STATUS_CONSULT)
+            ->delete();
+        $provider->exchange_result = PagoProveedorEjecucion::RESULT_WITHIN;
+        $provider->save();
+
+        if ($exact['a_cobrar']) {
+            $provider->exchange_result = PagoProveedorEjecucion::RESULT_COLLECT;
+            $provider->save();
+        } elseif ($exact['exacto'] > 0.005) {
+            PagoProveedorReembolso::query()->create([
+                'request_id' => $provider->request_id,
+                'request_provider_id' => $provider->id,
+                'origin' => PagoProveedorReembolso::ORIGIN_PAYMENT,
+                'status' => PagoProveedorReembolso::STATUS_REQUESTED,
+                'amount' => $exact['exacto'],
+                'breakdown' => ['cambio_carga' => $exact['exacto'], 'aproximado' => (float) $change->monto],
+                'reason' => 'Devolución exacta por cambio de valor de carga',
+                'requested_at' => now(),
+            ]);
+        }
+        $this->history->registrar(
+            PagoProveedorHistorial::ENTITY_REQUEST,
+            (int) $provider->request_id,
+            'Devolución exacta por cambio de valor de carga',
+            $actor,
+            '$'.number_format((float) $exact['exacto'], 2, '.', '')
+        );
+    }
+
+    /**
+     * @return array{texto: string, imagen_base64: string|null, imagen_nombre: string|null, plantilla: string|null, cuentas: bool}
+     */
+    public function messagePreview(int $requestId, int $providerId, bool $exact = false): array
+    {
+        $provider = $this->find($requestId, $providerId);
+        $change = $this->latest($provider);
+        if (!$change) {
+            throw new PagoProveedorException('No hay un cambio de valor de carga.');
+        }
+        $provider->loadMissing('solicitud');
+        $texto = $exact ? $this->textoExacto($provider, $change) : $this->texto($provider, $change);
+        $png = $exact ? null : $this->imagen($provider, $change);
+
+        return [
+            'texto' => $texto,
+            'imagen_base64' => $png ? base64_encode($png) : null,
+            'imagen_nombre' => $png ? 'Detalle_cambio_valor_carga_'.$provider->code_supplier.'.png' : null,
+            'plantilla' => $exact ? '6' : $change->aviso_plantilla,
+            'cuentas' => in_array($change->aviso_plantilla, ['1', '7'], true) && !$exact,
+        ];
+    }
+
+    /**
+     * @param  array{id: int|null, nombre: string, area: string}  $actor
+     */
+    public function markSent(int $requestId, int $providerId, array $actor, bool $exact = false): PagoProveedorSolicitud
+    {
+        $provider = $this->find($requestId, $providerId);
+        $change = $this->latest($provider);
+        if (!$change) {
+            throw new PagoProveedorException('No hay un cambio de valor de carga.');
+        }
+        if ($exact) {
+            $change->aviso_exacto_pendiente = false;
+        } else {
+            $change->aviso_pendiente = false;
+            $change->aviso_enviado = true;
+        }
+        $change->save();
+        $this->history->registrar(
+            PagoProveedorHistorial::ENTITY_REQUEST,
+            $requestId,
+            'Aviso del cambio de valor de carga de '.$provider->code_supplier.' enviado al cliente por WhatsApp',
+            $actor
+        );
+
+        return $this->reload($requestId);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function present(PagoProveedorSolicitudProveedor $provider): array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')) {
+            return [];
+        }
+        $rows = PagoProveedorCambioCarga::query()
+            ->where('request_provider_id', $provider->id)
+            ->orderByDesc('id')
+            ->get();
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = [
+                'id' => $row->id,
+                'kind' => $row->kind,
+                'kind_label' => $row->kind === PagoProveedorCambioCarga::KIND_INSTALLMENT ? 'Cuota 2' : 'Pago 2',
+                'fecha' => optional($row->created_at)->toIso8601String(),
+                'usuario' => $row->user_name,
+                'valor_antes' => $row->valor_antes,
+                'valor_nuevo' => $row->valor_nuevo,
+                'moneda' => $row->moneda,
+                'tipo_cambio' => $row->tipo_cambio_confirmado ?: $row->tipo_cambio,
+                'tipo_cambio_actualizado' => $row->tipo_cambio_confirmado && $row->tipo_cambio && abs($row->tipo_cambio_confirmado - $row->tipo_cambio) > 0.00005,
+                'motivo' => $row->motivoLabel(),
+                'proforma_anterior' => $row->proforma_anterior_nombre,
+                'proforma_nueva' => $row->proforma_nueva_nombre,
+                'proforma_subida' => $row->proforma_subida_nombre,
+                'resultado' => $row->resultado,
+                'monto' => $row->monto,
+                'reembolso_exacto' => $row->reembolso_exacto,
+                'estado' => $this->estadoLabel($provider, $row),
+                'aviso_pendiente' => (bool) $row->aviso_pendiente,
+                'aviso_enviado' => (bool) $row->aviso_enviado,
+                'aviso_exacto_pendiente' => (bool) $row->aviso_exacto_pendiente,
+                'detalle' => $row->detalle_json,
+                'puede_cambiar' => $this->canChange($provider, $row->kind),
+            ];
+        }
+
+        return $out;
+    }
+
+    public function ratePrefill(PagoProveedorSolicitudProveedor $provider): ?array
+    {
+        $change = $this->latest($provider);
+        if (!$change || !$change->tipo_cambio) {
+            return null;
+        }
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+
+        return [
+            'tipo_cambio' => (float) ($change->tipo_cambio_confirmado ?: $change->tipo_cambio),
+            'fecha' => optional($change->created_at)->timezone('America/Lima')->format('d/m/Y'),
+            'pago2_pendiente' => !empty($summary['pago2_tc_pendiente']),
+            'tc_pago1' => (float) ($summary['tc_pago1'] ?? 0),
+        ];
+    }
+
+    public function canChange(PagoProveedorSolicitudProveedor $provider, string $kind): bool
+    {
+        try {
+            $this->assertCanChange($provider, $kind);
+
+            return true;
+        } catch (PagoProveedorException) {
+            return false;
+        }
+    }
+
+    private function applyPayment(PagoProveedorSolicitudProveedor $provider, array $preview, PagoProveedorCambioCarga $row, array $actor): void
+    {
+        $this->writePaymentAmounts($provider, $preview);
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $summary['tc_pago1'] = (float) ($provider->solicitud?->exchange_rate ?? 0);
+        $provider->second_payment_choice = PagoProveedorSolicitudProveedor::CHOICE_PROCEED;
+        $provider->decision_due_at = null;
+
+        if ($preview['tipo'] === PagoProveedorCambioCargaCalculo::RESULT_CANCEL) {
+            $provider->second_payment_choice = PagoProveedorSolicitudProveedor::PAYMENT_REFUND;
+            $provider->summary_json = $summary;
+            $provider->save();
+            app(PagoProveedorReembolsoService::class)->ensurePaymentTwo($provider, 'Valor de carga igual a lo ya pagado', $actor);
+        } elseif ($preview['tipo'] === PagoProveedorCambioCargaCalculo::RESULT_COLLECT) {
+            $summary['pago2_tc_pendiente'] = $provider->currency === PagoProveedorCotizacionProveedor::CURRENCY_RMB;
+            $summary['cambio_cobro'] = $preview['monto'];
+            $provider->summary_json = $summary;
+            $provider->current_payment = 2;
+            $provider->stage = PagoProveedorSolicitudProveedor::STAGE_DATA;
+            $provider->status = PagoProveedorSolicitudProveedor::STATUS_IN_PROGRESS;
+            $provider->approval_status = null;
+            $provider->exchange_rate_pending = !empty($summary['pago2_tc_pendiente']);
+            $provider->save();
+        } else {
+            $summary['reembolso_aproximado'] = $preview['monto'];
+            $summary['reembolso_cambio_pendiente'] = true;
+            $provider->summary_json = $summary;
+            $provider->current_payment = 2;
+            $provider->stage = PagoProveedorSolicitudProveedor::STAGE_EXECUTION;
+            $provider->status = PagoProveedorSolicitudProveedor::STATUS_IN_PROGRESS;
+            $provider->save();
+        }
+
+        $this->history->registrar(
+            PagoProveedorHistorial::ENTITY_REQUEST,
+            (int) $provider->request_id,
+            'Valor de carga de '.$provider->code_supplier.' modificado',
+            $actor,
+            $this->historyLine($row, $preview)
+        );
+    }
+
+    private function applyInstallment(PagoProveedorSolicitudProveedor $provider, array $preview, PagoProveedorCambioCarga $row, array $actor): void
+    {
+        $provider->second_installment_choice = $preview['tipo'] === PagoProveedorCambioCargaCalculo::RESULT_CANCEL
+            ? PagoProveedorSolicitudProveedor::CHOICE_CANCEL
+            : PagoProveedorSolicitudProveedor::CHOICE_PROCEED;
+        $provider->decision_due_at = null;
+        if ($preview['tipo'] === PagoProveedorCambioCargaCalculo::RESULT_CANCEL) {
+            $provider->status = PagoProveedorSolicitudProveedor::STATUS_COMPLETED;
+            $provider->save();
+        } else {
+            $this->writeInstallmentAmounts($provider, $preview);
+            $provider->current_installment = 2;
+            $provider->stage = PagoProveedorSolicitudProveedor::STAGE_DATA;
+            $provider->status = PagoProveedorSolicitudProveedor::STATUS_IN_PROGRESS;
+            $provider->approval_status = null;
+            $provider->exchange_rate_pending = $provider->currency === PagoProveedorCotizacionProveedor::CURRENCY_RMB;
+            $provider->save();
+        }
+        $this->history->registrar(
+            PagoProveedorHistorial::ENTITY_REQUEST,
+            (int) $provider->request_id,
+            'Valor de carga de '.$provider->code_supplier.' modificado',
+            $actor,
+            $this->historyLine($row, $preview)
+        );
+    }
+
+    private function writePaymentAmounts(PagoProveedorSolicitudProveedor $provider, array $preview): void
+    {
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $payments = is_array($summary['pagos_proveedor'] ?? null) ? $summary['pagos_proveedor'] : [[], []];
+        $payments[0]['yuan'] = $preview['pago1'];
+        $payments[0]['carga'] = $preview['pago1_usd'];
+        $payments[0]['porcentaje'] = $preview['pct1'];
+        $payments[1] = $payments[1] ?? [];
+        $payments[1]['yuan'] = $preview['pago2'];
+        $payments[1]['carga'] = $preview['pago2_usd'];
+        $payments[1]['porcentaje'] = $preview['pct2'];
+        $payments[1]['numero'] = 2;
+        $summary['pagos_proveedor'] = $payments;
+        $summary['rmb'] = $preview['valor_nuevo'];
+        $cuotas = is_array($summary['cuotas'] ?? null) ? $summary['cuotas'] : [];
+        if ($cuotas !== []) {
+            $paid = 0.0;
+            foreach ($provider->aplicaciones as $aplicacion) {
+                $paid += (float) $aplicacion->amount;
+            }
+            $cuotas[0]['carga'] = $preview['valor_usd'];
+            $cuotas[0]['bancaria'] = $preview['bancaria_nueva'];
+            $cuotas[0]['administrativa'] = $preview['admin_nueva'];
+            $cuotas[0]['total'] = round($paid + ($preview['tipo'] === PagoProveedorCambioCargaCalculo::RESULT_COLLECT ? $preview['monto'] : 0), 2);
+            if ($preview['tipo'] !== PagoProveedorCambioCargaCalculo::RESULT_COLLECT) {
+                $cuotas[0]['total'] = round((float) ($cuotas[0]['total'] ?? $paid), 2);
+                // El cliente ya depositó el total original: el requerido no baja aunque el valor baje.
+                $cuotas[0]['total'] = round(max($paid, (float) ($summary['cuotas'][0]['total'] ?? $paid)), 2);
+            }
+            $summary['cuotas'] = $cuotas;
+        }
+        $provider->summary_json = $summary;
+        $provider->cargo_value_usd = $preview['valor_usd'];
+        $provider->bank_fee_amount = $preview['bancaria_nueva'];
+        $provider->admin_fee_amount = $preview['admin_nueva'];
+        $provider->first_share_percent = $preview['pct1'];
+        $provider->second_share_percent = $preview['pct2'];
+        $provider->save();
+    }
+
+    private function writeInstallmentAmounts(PagoProveedorSolicitudProveedor $provider, array $preview): void
+    {
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $cuotas = is_array($summary['cuotas'] ?? null) ? $summary['cuotas'] : [];
+        if (!isset($cuotas[0])) {
+            $cuotas[0] = [];
+        }
+        $cuotas[0]['fija'] = true;
+        $cuotas[1] = [
+            'numero' => 2,
+            'porcentaje' => $preview['pct2'],
+            'carga' => $preview['cuota2_usd'],
+            'bancaria' => $preview['bancaria_nueva'],
+            'administrativa' => $preview['admin_nueva'],
+            'total' => $preview['total_nuevo'],
+            'yuan' => $preview['cuota2'],
+        ];
+        $cuotas[0]['yuan'] = $preview['cuota1'];
+        $cuotas[0]['porcentaje'] = $preview['pct1'];
+        $summary['cuotas'] = $cuotas;
+        $summary['rmb'] = $preview['moneda'] === 'RMB' ? $preview['valor_nuevo'] : ($summary['rmb'] ?? null);
+        $provider->summary_json = $summary;
+        $provider->cargo_value_usd = $preview['valor_usd'];
+        $provider->first_share_percent = $preview['pct1'];
+        $provider->second_share_percent = $preview['pct2'];
+        $provider->bank_fee_amount = round((float) ($cuotas[0]['bancaria'] ?? 0) + $preview['bancaria_nueva'], 2);
+        $provider->save();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function input(PagoProveedorSolicitudProveedor $provider, string $kind, ?float $nuevo, ?float $tc): array
+    {
+        $provider->loadMissing(['solicitud', 'solicitud.proveedores', 'aplicaciones']);
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $rmb = $provider->currency === PagoProveedorCotizacionProveedor::CURRENCY_RMB;
+        $rate = (float) ($provider->solicitud?->exchange_rate ?? 0);
+        $valorAntes = $rmb ? (float) ($summary['rmb'] ?? 0) : (float) $provider->cargo_value_usd;
+        if ($valorAntes <= 0 && $rmb && $rate > 0) {
+            $valorAntes = round((float) $provider->cargo_value_usd * $rate, 2);
+        }
+        $payments = is_array($summary['pagos_proveedor'] ?? null) ? $summary['pagos_proveedor'] : [];
+        $cuotas = is_array($summary['cuotas'] ?? null) ? $summary['cuotas'] : [];
+
+        if ($kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            $c1 = $cuotas[0] ?? [];
+            $c2 = $cuotas[1] ?? [];
+            $cuota1Usd = (float) ($c1['carga'] ?? 0);
+            $cuota1 = $rmb ? (float) ($c1['yuan'] ?? ($rate > 0 ? round($cuota1Usd * $rate, 2) : 0)) : $cuota1Usd;
+
+            return [
+                'moneda' => $provider->currency,
+                'valor_antes' => $valorAntes,
+                'valor_nuevo' => $nuevo ?? 0,
+                'cuota1' => $cuota1,
+                'cuota1_usd' => $cuota1Usd,
+                'cuota2_usd_antes' => (float) ($c2['carga'] ?? 0),
+                'tc_hoy' => $tc ?? 0,
+                'bancaria_cuota2_antes' => (float) ($c2['bancaria'] ?? 0),
+                'admin_cuota2' => (float) ($c2['administrativa'] ?? 0),
+                'cobra_bancaria' => (bool) $provider->charges_bank_fee,
+                'total_cuota2_antes' => (float) ($c2['total'] ?? 0),
+            ];
+        }
+
+        $p1 = $payments[0] ?? [];
+        $p2 = $payments[1] ?? [];
+        $pago1Usd = (float) ($p1['carga'] ?? 0);
+        $pago1 = isset($p1['yuan']) ? (float) $p1['yuan'] : ($rmb ? PagoProveedorYuanService::yuanDelPago($valorAntes, $payments, 1) : $pago1Usd);
+        $envio = $this->envio($provider);
+
+        return [
+            'moneda' => $provider->currency,
+            'valor_antes' => $valorAntes,
+            'valor_nuevo' => $nuevo ?? 0,
+            'pago1' => $pago1,
+            'pago1_usd' => $pago1Usd,
+            'pago2_usd_antes' => (float) ($p2['carga'] ?? 0),
+            'valor_usd_antes' => (float) $provider->cargo_value_usd,
+            'tc_hoy' => $tc ?? 0,
+            'bancaria_antes' => (float) $provider->bank_fee_amount,
+            'admin_antes' => (float) $provider->admin_fee_amount,
+            'cobra_bancaria' => (bool) $provider->charges_bank_fee,
+            'cobra_admin' => (bool) $provider->charges_admin_fee,
+            'bancaria_incluida' => $provider->bank_fee_on_position !== null && (int) $provider->bank_fee_on_position !== (int) $provider->position,
+            'envio_usd' => $envio['ahora'],
+            'envio_usd_antes' => $envio['antes'],
+        ];
+    }
+
+    /**
+     * @return array{antes: float|null, ahora: float|null}
+     */
+    private function envio(PagoProveedorSolicitudProveedor $provider): array
+    {
+        if ($provider->currency !== PagoProveedorCotizacionProveedor::CURRENCY_RMB || !$provider->charges_bank_fee) {
+            return ['antes' => null, 'ahora' => null];
+        }
+        $sum = 0.0;
+        $count = 0;
+        foreach ($provider->solicitud?->proveedores ?? [] as $other) {
+            if ($other->currency !== PagoProveedorCotizacionProveedor::CURRENCY_RMB || !$other->charges_bank_fee) {
+                continue;
+            }
+            if ($other->status === PagoProveedorSolicitudProveedor::STATUS_CANCELLED) {
+                continue;
+            }
+            $sum += (float) $other->cargo_value_usd;
+            $count++;
+        }
+
+        return $count >= 2 ? ['antes' => round($sum, 2), 'ahora' => round($sum, 2)] : ['antes' => null, 'ahora' => null];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function context(PagoProveedorSolicitudProveedor $provider, string $kind): array
+    {
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+
+        return [
+            'kind' => $kind,
+            'codigo' => $provider->code_supplier,
+            'moneda' => $provider->currency,
+            'valor_actual' => $provider->currency === 'RMB' ? ($summary['rmb'] ?? null) : $provider->cargo_value_usd,
+            'valor_usd' => $provider->cargo_value_usd,
+            'reparto' => $provider->first_share_percent.' % – '.$provider->second_share_percent.' %',
+            'puede' => $this->canChange($provider, $kind),
+        ];
+    }
+
+    private function assertCanChange(PagoProveedorSolicitudProveedor $provider, string $kind): void
+    {
+        if ($provider->status === PagoProveedorSolicitudProveedor::STATUS_CANCELLED) {
+            throw new PagoProveedorException('Este proveedor está anulado.');
+        }
+        if ($kind === PagoProveedorCambioCarga::KIND_PAYMENT) {
+            if ($provider->supplier_payment_mode !== PagoProveedorCotizacionProveedor::MODE_SPLIT) {
+                throw new PagoProveedorException('Este proveedor no tiene pago 2.');
+            }
+            $provider->loadMissing('ejecuciones');
+            $paidTwo = $provider->ejecuciones->contains(fn ($e) => (int) $e->supplier_payment === 2);
+            if ($paidTwo) {
+                throw new PagoProveedorException('El pago 2 ya se ejecutó: el valor de carga ya no se puede cambiar.');
+            }
+            $waiting = (int) $provider->stage === PagoProveedorSolicitudProveedor::STAGE_CONFIRMATION && $provider->second_payment_choice === null;
+            $after = $provider->second_payment_choice === PagoProveedorSolicitudProveedor::CHOICE_PROCEED;
+            if (!$waiting && !$after) {
+                throw new PagoProveedorException('El valor de carga solo se puede cambiar antes de ejecutar el pago 2.');
+            }
+
+            return;
+        }
+        if ($provider->client_payment_mode !== PagoProveedorCotizacionProveedor::MODE_SPLIT) {
+            throw new PagoProveedorException('Este proveedor no tiene cuota 2.');
+        }
+        if ((int) $provider->current_installment >= 2) {
+            $provider->loadMissing('aplicaciones.abono');
+            $hasDeposit = $provider->aplicaciones->contains(function ($aplicacion) {
+                return $aplicacion->abono && $aplicacion->abono->status !== 'anulado' && (int) ($aplicacion->installment ?? 2) >= 2;
+            });
+            // Si la cuota 2 ya tiene abono, no se cambia.
+            if ($hasDeposit && (int) $provider->stage !== PagoProveedorSolicitudProveedor::STAGE_DATA) {
+                throw new PagoProveedorException('La cuota 2 ya empezó: el valor de carga ya no se puede cambiar.');
+            }
+        }
+        $waiting = (int) $provider->stage === PagoProveedorSolicitudProveedor::STAGE_CONFIRMATION && $provider->second_installment_choice === null;
+        $started = $provider->second_installment_choice === PagoProveedorSolicitudProveedor::CHOICE_PROCEED && (int) $provider->current_installment >= 2;
+        if (!$waiting && !$started) {
+            throw new PagoProveedorException('El valor de carga solo se puede cambiar antes de cobrar la cuota 2.');
+        }
+    }
+
+    private function assertMotivo(string $motivo, ?string $texto): void
+    {
+        $ok = [
+            PagoProveedorCambioCarga::MOTIVO_AGREGO,
+            PagoProveedorCambioCarga::MOTIVO_ELIMINO,
+            PagoProveedorCambioCarga::MOTIVO_PRECIO,
+            PagoProveedorCambioCarga::MOTIVO_OTROS,
+        ];
+        if (!in_array($motivo, $ok, true)) {
+            throw new PagoProveedorException('Elige el motivo del cambio.');
+        }
+        if ($motivo === PagoProveedorCambioCarga::MOTIVO_OTROS && trim((string) $texto) === '') {
+            throw new PagoProveedorException('Escribe el motivo.');
+        }
+        if ($motivo === PagoProveedorCambioCarga::MOTIVO_OTROS && mb_strlen(trim((string) $texto)) > 150) {
+            throw new PagoProveedorException('El motivo admite hasta 150 caracteres.');
+        }
+    }
+
+    private function plantillaInicial(string $kind, string $tipo): string
+    {
+        if ($kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            return $tipo === PagoProveedorCambioCargaCalculo::RESULT_CANCEL ? '5' : '4';
+        }
+
+        return match ($tipo) {
+            PagoProveedorCambioCargaCalculo::RESULT_COLLECT => '1',
+            PagoProveedorCambioCargaCalculo::RESULT_CANCEL => '3',
+            default => '2',
+        };
+    }
+
+    private function texto(PagoProveedorSolicitudProveedor $provider, PagoProveedorCambioCarga $change): string
+    {
+        $nombre = $this->primerNombre((string) ($provider->solicitud?->client_name ?? ''));
+        $prov = $this->proveedorLabel($provider);
+        $antes = $this->montoMoneda((float) $change->valor_antes, $change->moneda);
+        $despues = $this->montoMoneda((float) $change->valor_nuevo, $change->moneda);
+        $total = '$'.number_format((float) $change->monto, 2, '.', ',');
+        $detalle = is_array($change->detalle_json) ? $change->detalle_json : [];
+        $plantilla = (string) $change->aviso_plantilla;
+
+        return match ($plantilla) {
+            '1' => "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el valor de carga de tu proveedor según la nueva proforma. Para completar el segundo pago, te compartimos nuestras cuentas bancarias. 👆🏻\n✅ Proveedor: *{$prov}*\n📦 Valor de carga: ~{$antes}~ → *{$despues}*\n💰 *Total a depositar: {$total}*\n📎 En la imagen te compartimos el detalle.\n👉 Validaremos tu depósito y realizaremos el segundo pago a tu proveedor.",
+            '2' => "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el valor de carga de tu proveedor según la nueva proforma. Con el nuevo monto, tienes una diferencia a tu favor.\n✅ Proveedor: *{$prov}*\n📦 Valor de carga: ~{$antes}~ → *{$despues}*\n💰 *Devolución aproximada: {$total}*\n📎 En la imagen te compartimos el detalle.\n📝 Para realizar el reembolso, envíanos:\n▪ Banco\n▪ N.° de cuenta o CCI\n▪ Nombre del titular\n👉 El segundo pago a tu proveedor sigue su curso. Con el tipo de cambio de ese pago te confirmaremos el importe exacto.",
+            '3' => "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el valor de carga de tu proveedor según la nueva proforma. Con el nuevo monto, el pago a tu proveedor quedó completo con el primer pago, así que no se realizará un segundo pago.\n✅ Proveedor: *{$prov}*\n📦 Valor de carga: ~{$antes}~ → *{$despues}*\n💰 *Total a reembolsar: {$total}*\n📎 En la imagen te compartimos el detalle.\n📝 Para realizar el reembolso, envíanos:\n▪ Banco\n▪ N.° de cuenta o CCI\n▪ Nombre del titular",
+            '4' => $this->textoCuota($nombre, $prov, $antes, $despues, $detalle, $change),
+            '5' => "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el valor de carga de tu proveedor según la nueva proforma. Con el nuevo monto, tu pago quedó completo con la cuota 1, así que ya no tendrás que pagar la cuota 2.\n✅ Proveedor: *{$prov}*\n📦 Valor de carga: ~{$antes}~ → *{$despues}*\n➡ *Cuota 2: no aplica*\n📎 En la imagen te compartimos el detalle.\n👉 Tu pedido sigue su curso sin pagos pendientes con nosotros.",
+            '7' => $this->textoTcPago2($nombre, $prov, $detalle, $change),
+            '8' => $this->textoTcCuota($nombre, $prov, $detalle, $change),
+            default => "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el valor de carga de tu proveedor.",
+        };
+    }
+
+    private function textoCuota(string $nombre, string $prov, string $antes, string $despues, array $detalle, PagoProveedorCambioCarga $change): string
+    {
+        $antesTotal = '$'.number_format((float) ($detalle['total_antes'] ?? 0), 2, '.', ',');
+        $ahora = '$'.number_format((float) $change->monto, 2, '.', ',').($change->moneda === 'RMB' ? ' (aprox.)' : '');
+        $tc = $change->moneda === 'RMB' && $change->tipo_cambio
+            ? "\n➡ Tipo de cambio: 1 USD = ".$this->tasa((float) $change->tipo_cambio).' RMB (hoy)'
+            : '';
+
+        return "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el valor de carga de tu proveedor según la nueva proforma.\n✅ Proveedor: *{$prov}*\n📦 Valor de carga: ~{$antes}~ → *{$despues}*\n➡ Cuota 2 (antes): ~{$antesTotal}~\n➡ Cuota 2 (actualizado): *{$ahora}*{$tc}\n📎 En la imagen te compartimos el detalle.";
+    }
+
+    private function textoTcPago2(string $nombre, string $prov, array $detalle, PagoProveedorCambioCarga $change): string
+    {
+        $tc = $this->tasa((float) ($detalle['tc_nuevo'] ?? $change->tipo_cambio_confirmado));
+        $antes = '$'.number_format((float) ($detalle['total_antes_dep'] ?? 0), 2, '.', ',');
+        $ahora = '$'.number_format((float) $change->monto, 2, '.', ',');
+
+        return "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el monto a depositar con el tipo de cambio de hoy. 👆🏻\n✅ Proveedor: *{$prov}*\n➡ Tipo de cambio: 1 USD = {$tc} RMB (hoy)\n\n➡ Total a depositar (antes): ~{$antes}~\n➡ Total a depositar (actualizado): *{$ahora}*\n📎 En la imagen te compartimos el detalle.\n👉 Validaremos tu depósito y realizaremos el segundo pago a tu proveedor.";
+    }
+
+    private function textoTcCuota(string $nombre, string $prov, array $detalle, PagoProveedorCambioCarga $change): string
+    {
+        $tc = $this->tasa((float) ($detalle['tc_nuevo'] ?? $change->tipo_cambio_confirmado));
+        $antes = '$'.number_format((float) ($detalle['total_antes_dep'] ?? 0), 2, '.', ',');
+        $ahora = '$'.number_format((float) $change->monto, 2, '.', ',');
+
+        return "Hola, {$nombre} 🙋🏻‍♀️\nActualizamos el monto de tu cuota 2 con el tipo de cambio de hoy.\n✅ Proveedor: *{$prov}*\n➡ Tipo de cambio: 1 USD = {$tc} RMB (hoy)\n\n➡ Cuota 2 (antes): ~{$antes}~\n➡ Cuota 2 (actualizado): *{$ahora}*\n📎 En la imagen te compartimos el detalle.";
+    }
+
+    private function textoExacto(PagoProveedorSolicitudProveedor $provider, PagoProveedorCambioCarga $change): string
+    {
+        $nombre = $this->primerNombre((string) ($provider->solicitud?->client_name ?? ''));
+        $monto = '$'.number_format(abs((float) $change->reembolso_exacto), 2, '.', ',');
+        if ((float) $change->reembolso_exacto < -0.005) {
+            return "Hola, {$nombre} 🙋🏻‍♀️\n💰 Ya pagamos a tu proveedor y, con el tipo de cambio aplicado, queda una diferencia a pagar de *{$monto}*.";
+        }
+
+        return "Hola, {$nombre} 🙋🏻‍♀️\n💰 Ya pagamos a tu proveedor y, con el tipo de cambio aplicado, tu devolución es de *{$monto}*.";
+    }
+
+    private function imagen(PagoProveedorSolicitudProveedor $provider, PagoProveedorCambioCarga $change): string
+    {
+        $w = 900;
+        $h = 980;
+        $im = imagecreatetruecolor($w, $h);
+        $white = imagecolorallocate($im, 255, 255, 255);
+        $orange = imagecolorallocate($im, 242, 102, 43);
+        $text = imagecolorallocate($im, 31, 41, 55);
+        $muted = imagecolorallocate($im, 107, 114, 128);
+        imagefilledrectangle($im, 0, 0, $w, $h, $white);
+        imagefilledrectangle($im, 0, 0, $w, 70, $orange);
+        imagestring($im, 5, 24, 26, 'Detalle del cambio de valor de carga  |  ProBusiness', $white);
+        $provider->loadMissing('solicitud');
+        $y = 96;
+        $lines = [
+            'Cliente: '.$this->ascii((string) ($provider->solicitud?->client_name ?? '')),
+            'Proveedor: '.$this->ascii($this->proveedorLabel($provider)),
+            'Fecha: '.optional($change->created_at)->timezone('America/Lima')->format('d/m/Y'),
+            'Valor de carga: '.$this->montoMoneda((float) $change->valor_antes, $change->moneda).' -> '.$this->montoMoneda((float) $change->valor_nuevo, $change->moneda),
+        ];
+        foreach ($lines as $line) {
+            imagestring($im, 4, 24, $y, $this->ascii($line), $text);
+            $y += 24;
+        }
+        $detalle = is_array($change->detalle_json) ? $change->detalle_json : [];
+        $y += 12;
+        imagestring($im, 5, 24, $y, 'Antes                         Ahora', $muted);
+        $y += 28;
+        foreach ($this->filasImagen($change, $detalle) as $fila) {
+            imagestring($im, 4, 24, $y, $this->ascii($fila), $text);
+            $y += 22;
+        }
+        $y += 16;
+        imagefilledrectangle($im, 24, $y, $w - 24, $y + 70, $orange);
+        imagestring($im, 5, 40, $y + 24, $this->ascii($this->tarjetaImagen($change)), $white);
+        imagestring($im, 3, 24, $h - 36, 'ProBusiness  |  Pro Mundo Comex S.A.C.', $muted);
+        ob_start();
+        imagepng($im);
+        imagedestroy($im);
+
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * @param  array<string, mixed>  $detalle
+     * @return array<int, string>
+     */
+    private function filasImagen(PagoProveedorCambioCarga $change, array $detalle): array
+    {
+        if ($change->kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            return [
+                'Cuota 1 carga  '.$this->montoMoneda((float) ($detalle['cuota1'] ?? 0), $change->moneda).'  (ya pagada)',
+                'Cuota 2 carga  '.$this->montoMoneda((float) ($detalle['cuota2'] ?? 0), $change->moneda).'  $'.number_format((float) ($detalle['cuota2_usd'] ?? 0), 2),
+                'Cuota 2 comisiones  $'.number_format((float) ($detalle['bancaria_nueva'] ?? 0) + (float) ($detalle['admin_nueva'] ?? 0), 2),
+                'Total cuota 2  $'.number_format((float) $change->monto, 2),
+            ];
+        }
+
+        return [
+            'Pago 1  '.$this->montoMoneda((float) ($detalle['pago1'] ?? 0), $change->moneda).'  (ya realizado)',
+            'Pago 2  '.$this->montoMoneda((float) ($detalle['pago2'] ?? 0), $change->moneda).'  $'.number_format((float) ($detalle['pago2_usd'] ?? 0), 2),
+            'Comisiones  $'.number_format((float) ($detalle['bancaria_nueva'] ?? 0) + (float) ($detalle['admin_nueva'] ?? 0), 2),
+            'Resultado  $'.number_format((float) $change->monto, 2),
+        ];
+    }
+
+    private function tarjetaImagen(PagoProveedorCambioCarga $change): string
+    {
+        $monto = '$'.number_format(abs((float) $change->monto), 2);
+        if ($change->kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            return $change->resultado === PagoProveedorCambioCargaCalculo::RESULT_CANCEL ? 'Cuota 2: No aplica' : 'Total cuota 2 (actualizado)  '.$monto;
+        }
+
+        return match ($change->resultado) {
+            PagoProveedorCambioCargaCalculo::RESULT_COLLECT => 'Diferencia a depositar  '.$monto,
+            PagoProveedorCambioCargaCalculo::RESULT_CANCEL => 'Diferencia a tu favor  '.$monto,
+            default => 'Diferencia a tu favor (aprox.)  '.$monto,
+        };
+    }
+
+    private function estadoLabel(PagoProveedorSolicitudProveedor $provider, PagoProveedorCambioCarga $row): string
+    {
+        if ($row->kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            return (int) $provider->current_installment >= 2 && (int) $provider->stage >= 2 ? 'Cobrada' : 'Por cobrar';
+        }
+        if ($row->resultado === PagoProveedorCambioCargaCalculo::RESULT_COLLECT) {
+            return (int) $provider->stage >= 2 ? 'Depósito validado' : 'Depósito pendiente';
+        }
+        if ($row->reembolso_exacto !== null) {
+            $provider->loadMissing('refunds');
+            $open = $provider->refunds->contains(fn ($r) => $r->status === PagoProveedorReembolso::STATUS_REQUESTED);
+
+            return $open ? 'Reembolso por aprobar' : 'Reembolso aprobado';
+        }
+        if ($row->resultado === PagoProveedorCambioCargaCalculo::RESULT_REFUND) {
+            return 'Se confirma al pagar China';
+        }
+
+        return 'Reembolso por aprobar';
+    }
+
+    private function historyLine(PagoProveedorCambioCarga $row, array $preview): string
+    {
+        $sym = $row->moneda === 'RMB' ? '¥' : '$';
+        $tc = $row->tipo_cambio ? ' (pago 2 a T.C. '.$this->tasa((float) $row->tipo_cambio).')' : '';
+
+        return $sym.number_format((float) $row->valor_antes, 2, '.', ',').' → '.$sym.number_format((float) $row->valor_nuevo, 2, '.', ',').$tc.' · '.$row->motivoLabel().' · '.$row->proforma_nueva_nombre;
+    }
+
+    private function latest(PagoProveedorSolicitudProveedor $provider): ?PagoProveedorCambioCarga
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')) {
+            return null;
+        }
+
+        return PagoProveedorCambioCarga::query()->where('request_provider_id', $provider->id)->orderByDesc('id')->first();
+    }
+
+    private function calculator(): PagoProveedorCambioCargaCalculo
+    {
+        return new PagoProveedorCambioCargaCalculo($this->configuration->tariff());
+    }
+
+    private function find(int $requestId, int $providerId, bool $lock = false): PagoProveedorSolicitudProveedor
+    {
+        $query = PagoProveedorSolicitudProveedor::query()->with(['solicitud.proveedores', 'aplicaciones.abono', 'ejecuciones', 'refunds'])->where('request_id', $requestId);
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        $provider = $query->find($providerId);
+        if (!$provider) {
+            throw new PagoProveedorException('El proveedor no existe.', 404);
+        }
+
+        return $provider;
+    }
+
+    private function reload(int $requestId): PagoProveedorSolicitud
+    {
+        $solicitud = PagoProveedorSolicitud::query()
+            ->with(['proveedores.datos', 'proveedores.consolidatedProvider', 'proveedores.aplicaciones.abono', 'proveedores.ejecuciones', 'proveedores.exchangeDeposits', 'proveedores.refunds', 'abonos.aplicaciones', 'cotizacion'])
+            ->find($requestId);
+        if (!$solicitud) {
+            throw new PagoProveedorException('La solicitud no existe.', 404);
+        }
+
+        return $solicitud;
+    }
+
+    private function extensionOf(string $name): string
+    {
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+
+        return $ext !== '' ? $ext : 'pdf';
+    }
+
+    private function primerNombre(string $nombre): string
+    {
+        $nombre = trim($nombre);
+        $part = preg_split('/\s+/', $nombre) ?: [];
+
+        return $part[0] !== '' ? $part[0] : 'cliente';
+    }
+
+    private function proveedorLabel(PagoProveedorSolicitudProveedor $provider): string
+    {
+        $code = (string) $provider->code_supplier;
+        $itemName = trim((string) $provider->getAttribute('pro'.'duct'));
+
+        return $itemName !== '' ? $code.' | '.$itemName : $code;
+    }
+
+    private function montoMoneda(float $value, string $moneda): string
+    {
+        return ($moneda === 'RMB' ? '¥' : '$').number_format($value, 2, '.', ',');
+    }
+
+    private function tasa(float $rate): string
+    {
+        return rtrim(rtrim(number_format($rate, 4, '.', ''), '0'), '.');
+    }
+
+    private function ascii(string $text): string
+    {
+        $converted = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $text);
+
+        return $converted !== false ? $converted : $text;
+    }
+}

@@ -475,6 +475,9 @@ class PagoProveedorYuanService
             if (!$manual && !$ratePending && $result === PagoProveedorEjecucion::RESULT_REFUND) {
                 app(PagoProveedorReembolsoService::class)->ensureExchange($provider, $actor);
             }
+            if (!$manual && !$ratePending) {
+                app(PagoProveedorCambioCargaService::class)->settleAfterPayment($provider, $execution, $actor);
+            }
 
             $this->history->registrar(
                 PagoProveedorHistorial::ENTITY_REQUEST,
@@ -956,10 +959,13 @@ class PagoProveedorYuanService
         }
         $first = is_array($payments[0] ?? null) ? $payments[0] : [];
         // Tras cambiar la carga, el pago 1 conserva los yuanes ya girados y el 2 se lleva el resto.
-        if (isset($first['yuan']) && (float) $first['yuan'] > 0) {
-            $firstYuan = min($total, round((float) $first['yuan'], 2));
+        $second = is_array($payments[1] ?? null) ? $payments[1] : [];
+        if ((isset($first['yuan']) && (float) $first['yuan'] > 0) || isset($second['yuan'])) {
+            $firstYuan = isset($first['yuan']) && (float) $first['yuan'] > 0
+                ? min($total, round((float) $first['yuan'], 2))
+                : round($total * ((float) ($first['porcentaje'] ?? 0)) / 100, 2);
 
-            return $paymentNumber <= 1 ? $firstYuan : round($total - $firstYuan, 2);
+            return $paymentNumber <= 1 ? $firstYuan : round((float) ($second['yuan'] ?? ($total - $firstYuan)), 2);
         }
         if (isset($first['porcentaje'])) {
             $share = (float) $first['porcentaje'] / 100;

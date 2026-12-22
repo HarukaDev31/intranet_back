@@ -56,6 +56,11 @@ Route::group(['prefix' => 'pago-proveedor', 'middleware' => 'jwt.auth'], functio
     Route::post('solicitudes/{id}/tipo-cambio', [PagoProveedorEtapa1Controller::class, 'confirmarTipoCambio'])->whereNumber('id');
     Route::post('solicitudes/{id}/proveedores/{proveedorId}/pago-2', [PagoProveedorEtapa1Controller::class, 'decidirPago'])->whereNumber(['id', 'proveedorId']);
     Route::post('solicitudes/{id}/proveedores/{proveedorId}/valor-carga', [PagoProveedorEtapa1Controller::class, 'cambiarValorCarga'])->whereNumber(['id', 'proveedorId']);
+    Route::post('solicitudes/{id}/proveedores/{proveedorId}/cambio-carga/vista-previa', [PagoProveedorEtapa1Controller::class, 'vistaPreviaCambioCarga'])->whereNumber(['id', 'proveedorId']);
+    Route::post('solicitudes/{id}/proveedores/{proveedorId}/cambio-carga', [PagoProveedorEtapa1Controller::class, 'guardarCambioCarga'])->whereNumber(['id', 'proveedorId']);
+    Route::post('solicitudes/{id}/proveedores/{proveedorId}/cambio-carga/tipo-cambio', [PagoProveedorEtapa1Controller::class, 'confirmarTipoCambioPago2'])->whereNumber(['id', 'proveedorId']);
+    Route::get('solicitudes/{id}/proveedores/{proveedorId}/cambio-carga/mensaje', [PagoProveedorEtapa1Controller::class, 'mensajeCambioCarga'])->whereNumber(['id', 'proveedorId']);
+    Route::post('solicitudes/{id}/proveedores/{proveedorId}/cambio-carga/mensaje', [PagoProveedorEtapa1Controller::class, 'enviarCambioCarga'])->whereNumber(['id', 'proveedorId']);
     Route::post('solicitudes/{id}/proveedores/{proveedorId}/diferencia-cambio', [PagoProveedorEtapa1Controller::class, 'registrarDiferencia'])->whereNumber(['id', 'proveedorId']);
     Route::get('solicitudes/{id}/proveedores/{proveedorId}/balance/vista-previa', [PagoProveedorEtapa1Controller::class, 'vistaPreviaBalance'])->whereNumber(['id', 'proveedorId']);
     Route::get('solicitudes/{id}/proveedores/{proveedorId}/balance', [PagoProveedorEtapa1Controller::class, 'descargarBalance'])->whereNumber(['id', 'proveedorId']);
