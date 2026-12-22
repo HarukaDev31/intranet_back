@@ -131,8 +131,9 @@ class CustomersController extends Controller
                     'arrive_date',
                 ]);
 
-            if ($estadoChina !== null && $estadoChina !== '' && strtolower((string) $estadoChina) !== 'todos') {
-                $proveedoresQuery->where('estados_proveedor', (string) $estadoChina);
+            $estadosProveedor = \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina);
+            if ($estadosProveedor !== []) {
+                $proveedoresQuery->whereIn('estados_proveedor', $estadosProveedor);
             }
 
             $proveedores = $proveedoresQuery->get()->groupBy('id_cotizacion');

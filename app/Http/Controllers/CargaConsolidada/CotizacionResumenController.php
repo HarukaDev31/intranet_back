@@ -240,13 +240,13 @@ class CotizacionResumenController extends Controller
             if ($request->filled('id_usuario')) {
                 $query->where('id_usuario', $request->id_usuario);
             }
-            if ($request->filled('estado_china') && $request->estado_china !== 'todos') {
-                $estadoChina = $request->estado_china;
-                $query->whereIn('id', function ($q) use ($estadoChina) {
+            $estadosProveedor = \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china);
+            if ($estadosProveedor !== []) {
+                $query->whereIn('id', function ($q) use ($estadosProveedor) {
                     $q->select('id_cotizacion')
                         ->from('contenedor_consolidado_cotizacion_proveedores')
                         ->where('modo_cotizacion', 'resumen')
-                        ->where('estados_proveedor', $estadoChina);
+                        ->whereIn('estados_proveedor', $estadosProveedor);
                 });
             }
             $orgEfectiva = $this->orgIdEfectiva($request);

@@ -206,7 +206,7 @@ class CotizacionProveedorController extends Controller
                             $q->where('proveedores.estados', $request->estado_coordinacion);
                         }
                         if ($request->has('estado_china') && $request->estado_china != 'todos') {
-                            $q->orWhere('proveedores.estados_proveedor', $request->estado_china);
+                            $q->orWhereIn('proveedores.estados_proveedor', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china));
                         }
                     });
                 });
@@ -311,9 +311,9 @@ class CotizacionProveedorController extends Controller
                 $proveedores = array_values($proveedores);
 
                 // Filtrar proveedores por estado_china si es necesario
-                if (Usuario::esRolAlmacenChina($rol) && $estadoChina != "todos") {
+                if (Usuario::esRolAlmacenChina($rol) && \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina) !== []) {
                     $proveedores = array_filter($proveedores, function ($proveedor) use ($estadoChina) {
-                        return ($proveedor['estados_proveedor'] ?? '') === $estadoChina;
+                        return in_array($proveedor['estados_proveedor'] ?? '', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina), true);
                     });
                     // Reindexar después del filtro para mantener índices secuenciales
                     $proveedores = array_values($proveedores);
@@ -4099,7 +4099,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
                             $q->where('proveedores.estados', $request->estado_coordinacion);
                         }
                         if ($request->has('estado_china') && $request->estado_china != 'todos') {
-                            $q->orWhere('proveedores.estados_proveedor', $request->estado_china);
+                            $q->orWhereIn('proveedores.estados_proveedor', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china));
                         }
                     });
                 });
@@ -4175,9 +4175,9 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
                 $proveedores = array_values($proveedores);
 
                 // Filtrar proveedores por estado_china si es necesario
-                if (Usuario::esRolAlmacenChina($rol) && $estadoChina != "todos") {
+                if (Usuario::esRolAlmacenChina($rol) && \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina) !== []) {
                     $proveedores = array_filter($proveedores, function ($proveedor) use ($estadoChina) {
-                        return ($proveedor['estados_proveedor'] ?? '') === $estadoChina;
+                        return in_array($proveedor['estados_proveedor'] ?? '', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina), true);
                     });
                     // Reindexar después del filtro para mantener índices secuenciales
                     $proveedores = array_values($proveedores);
