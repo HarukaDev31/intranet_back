@@ -252,17 +252,9 @@ class PagoProveedorCambioCargaService
         $change->aviso_exacto_pendiente = true;
         $change->save();
 
-        $provider->refunds()
-            ->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)
-            ->where('status', PagoProveedorReembolso::STATUS_CONSULT)
-            ->delete();
-        $provider->exchange_result = PagoProveedorEjecucion::RESULT_WITHIN;
-        $provider->save();
+        $this->keepOnlyOtherPaymentsDifference($provider, $exact['a_cobrar']);
 
-        if ($exact['a_cobrar']) {
-            $provider->exchange_result = PagoProveedorEjecucion::RESULT_COLLECT;
-            $provider->save();
-        } elseif ($exact['exacto'] > 0.005) {
+        if (!$exact['a_cobrar'] && $exact['exacto'] > 0.005) {
             PagoProveedorReembolso::query()->create([
                 'request_id' => $provider->request_id,
                 'request_provider_id' => $provider->id,
@@ -580,16 +572,51 @@ class PagoProveedorCambioCargaService
     }
 
     /**
-     * Neto a cobrar al cliente cuando la diferencia de cambio superó el reembolso aproximado.
+     * La diferencia de cambio del pago 2 queda dentro de la devolución exacta; la de los otros pagos sigue aparte.
+     */
+    private function keepOnlyOtherPaymentsDifference(PagoProveedorSolicitudProveedor $provider, bool $exactToCollect): void
+    {
+        $provider->refunds()
+            ->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)
+            ->where('status', PagoProveedorReembolso::STATUS_CONSULT)
+            ->delete();
+        $provider->load('ejecuciones');
+        $others = $provider->ejecuciones->filter(fn ($execution) => (int) $execution->supplier_payment !== 2);
+        $refund = round((float) $others->where('exchange_result', PagoProveedorEjecucion::RESULT_REFUND)->sum(fn ($execution) => abs((float) $execution->exchange_difference_usd)), 2);
+        $alreadyRequested = $provider->refunds()->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)->exists();
+        if ($refund > 0.005 && !$alreadyRequested) {
+            PagoProveedorReembolso::query()->create([
+                'request_id' => $provider->request_id,
+                'request_provider_id' => $provider->id,
+                'origin' => PagoProveedorReembolso::ORIGIN_EXCHANGE,
+                'status' => PagoProveedorReembolso::STATUS_CONSULT,
+                'amount' => $refund,
+                'breakdown' => ['difference_usd' => $refund],
+            ]);
+        }
+        if ($exactToCollect || $others->contains('exchange_result', PagoProveedorEjecucion::RESULT_COLLECT)) {
+            $provider->exchange_result = PagoProveedorEjecucion::RESULT_COLLECT;
+        } else {
+            $provider->exchange_result = $refund > 0.005 ? PagoProveedorEjecucion::RESULT_REFUND : PagoProveedorEjecucion::RESULT_WITHIN;
+        }
+        $provider->save();
+        $provider->unsetRelation('refunds');
+    }
+
+    /**
+     * Total a cobrar por tipo de cambio cuando la devolución exacta ya absorbió la diferencia del pago 2.
      */
     public function netToCollect(PagoProveedorSolicitudProveedor $provider): ?float
     {
-        $change = $this->latest($provider);
-        if (!$change || $change->kind !== PagoProveedorCambioCarga::KIND_PAYMENT || $change->reembolso_exacto === null) {
+        $change = $this->settledChange($provider);
+        if (!$change) {
             return null;
         }
+        $others = (float) $provider->ejecuciones
+            ->filter(fn ($execution) => (int) $execution->supplier_payment !== 2 && $execution->exchange_result === PagoProveedorEjecucion::RESULT_COLLECT)
+            ->sum(fn ($execution) => abs((float) $execution->exchange_difference_usd));
 
-        return $change->reembolso_exacto < -0.005 ? round(abs($change->reembolso_exacto), 2) : null;
+        return round($others + max(0, -(float) $change->reembolso_exacto), 2);
     }
 
     /**
