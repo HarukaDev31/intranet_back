@@ -37,7 +37,10 @@ class PagoProveedorCambioCargaService
         $calc = $kind === PagoProveedorCambioCarga::KIND_INSTALLMENT
             ? $this->calculator()->cuota2($input)
             : $this->calculator()->pago2($input);
-        $calc['contexto'] = $this->context($provider, $kind);
+        $calc['contexto'] = $this->context($provider, $kind, $input);
+        if (!empty($calc['ok'])) {
+            $calc['filas'] = $this->filasDetalle($kind, $input, $calc);
+        }
 
         return $calc;
     }
@@ -616,20 +619,119 @@ class PagoProveedorCambioCargaService
     }
 
     /**
+     * @param  array<string, mixed>  $input
      * @return array<string, mixed>
      */
-    private function context(PagoProveedorSolicitudProveedor $provider, string $kind): array
+    private function context(PagoProveedorSolicitudProveedor $provider, string $kind, array $input): array
     {
         $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
-
-        return [
+        $rmb = $provider->currency === 'RMB';
+        $valorActual = $rmb ? ($summary['rmb'] ?? null) : $provider->cargo_value_usd;
+        $out = [
             'kind' => $kind,
             'codigo' => $provider->code_supplier,
             'moneda' => $provider->currency,
-            'valor_actual' => $provider->currency === 'RMB' ? ($summary['rmb'] ?? null) : $provider->cargo_value_usd,
+            'valor_actual' => $valorActual,
             'valor_usd' => $provider->cargo_value_usd,
             'reparto' => $provider->first_share_percent.' % – '.$provider->second_share_percent.' %',
             'puede' => $this->canChange($provider, $kind),
+        ];
+
+        if ($kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            $cuota1 = (float) ($input['cuota1'] ?? 0);
+            $cuota1Usd = (float) ($input['cuota1_usd'] ?? 0);
+            $cuota2Usd = (float) ($input['cuota2_usd_antes'] ?? 0);
+            $cuota2 = $rmb && $valorActual ? round((float) $valorActual - $cuota1, 2) : $cuota2Usd;
+            $out['cuota1'] = $cuota1;
+            $out['cuota1_usd'] = $cuota1Usd;
+            $out['cuota2'] = $cuota2;
+            $out['cuota2_usd'] = $cuota2Usd;
+            $out['pct1'] = $provider->first_share_percent;
+            $out['pct2'] = $provider->second_share_percent;
+
+            return $out;
+        }
+
+        $pago1 = (float) ($input['pago1'] ?? 0);
+        $pago1Usd = (float) ($input['pago1_usd'] ?? 0);
+        $pago2Usd = (float) ($input['pago2_usd_antes'] ?? 0);
+        $pago2 = $rmb && $valorActual ? round((float) $valorActual - $pago1, 2) : $pago2Usd;
+        $out['pago1'] = $pago1;
+        $out['pago1_usd'] = $pago1Usd;
+        $out['pago2'] = $pago2;
+        $out['pago2_usd'] = $pago2Usd;
+        $out['pct1'] = $provider->first_share_percent;
+        $out['pct2'] = $provider->second_share_percent;
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @param  array<string, mixed>  $calc
+     * @return array<int, array<string, mixed>>
+     */
+    private function filasDetalle(string $kind, array $input, array $calc): array
+    {
+        $rmb = strtoupper((string) ($calc['moneda'] ?? 'USD')) === 'RMB';
+        $antes = (float) ($calc['valor_antes'] ?? 0);
+
+        if ($kind === PagoProveedorCambioCarga::KIND_INSTALLMENT) {
+            $cuota1 = (float) ($calc['cuota1'] ?? 0);
+            $cuota1Usd = (float) ($calc['cuota1_usd'] ?? 0);
+            $cuota2Antes = $rmb ? round($antes - $cuota1, 2) : (float) ($calc['cuota2_usd_antes'] ?? 0);
+            $pct1Antes = $antes > 0 ? round($cuota1 * 100 / $antes, 1) : 0;
+            $pct2Antes = $antes > 0 ? round($cuota2Antes * 100 / $antes, 1) : 0;
+            $comisionAntes = round((float) ($calc['bancaria_antes'] ?? 0) + (float) ($calc['admin_antes'] ?? 0), 2);
+            $comisionAhora = round((float) ($calc['bancaria_nueva'] ?? 0) + (float) ($calc['admin_nueva'] ?? 0), 2);
+
+            return [
+                $this->fila('Cuota 1 · valor de carga', 'ya pagada · no cambia', $cuota1, $cuota1Usd, $pct1Antes, $cuota1, $cuota1Usd, (float) ($calc['pct1'] ?? 0), true, $rmb, (float) ($input['tc_hoy'] ?? 0)),
+                $this->fila('Cuota 1 · comisiones', 'ya pagadas · no cambian', $comisionAntes, $comisionAntes, null, $comisionAntes, $comisionAntes, null, true, false, 0),
+                $this->fila('Cuota 2 · valor de carga', null, $cuota2Antes, (float) ($calc['cuota2_usd_antes'] ?? 0), $pct2Antes, (float) ($calc['cuota2'] ?? 0), (float) ($calc['cuota2_usd'] ?? 0), (float) ($calc['pct2'] ?? 0), false, $rmb, (float) ($calc['tc_hoy'] ?? 0)),
+                $this->fila('Cuota 2 · comisiones', 'Bancaria $'.number_format((float) ($calc['bancaria_nueva'] ?? 0), 2).' · Administrativa $'.number_format((float) ($calc['admin_nueva'] ?? 0), 2), $comisionAntes, $comisionAntes, null, $comisionAhora, $comisionAhora, null, false, false, 0),
+                $this->fila('Total de la cuota 2', null, (float) ($calc['total_antes'] ?? 0), (float) ($calc['total_antes'] ?? 0), null, (float) ($calc['total_nuevo'] ?? 0), (float) ($calc['total_nuevo'] ?? 0), null, false, false, 0),
+            ];
+        }
+
+        $pago1 = (float) ($calc['pago1'] ?? 0);
+        $pago1Usd = (float) ($calc['pago1_usd'] ?? 0);
+        $pago2Antes = $rmb ? round($antes - $pago1, 2) : (float) ($calc['pago2_usd_antes'] ?? 0);
+        $pct1Antes = $antes > 0 ? round($pago1 * 100 / $antes, 1) : 0;
+        $pct2Antes = $antes > 0 ? round($pago2Antes * 100 / $antes, 1) : 0;
+        $comisionAntes = round((float) ($calc['bancaria_antes'] ?? 0) + (float) ($calc['admin_antes'] ?? 0), 2);
+        $comisionAhora = round((float) ($calc['bancaria_nueva'] ?? 0) + (float) ($calc['admin_nueva'] ?? 0), 2);
+        $totalAntes = round($pago1Usd + (float) ($calc['pago2_usd_antes'] ?? 0) + $comisionAntes, 2);
+        $totalAhora = round($pago1Usd + (float) ($calc['pago2_usd'] ?? 0) + $comisionAhora, 2);
+        $notaBancaria = abs((float) ($calc['diff_bancaria'] ?? 0)) > 0.005
+            ? 'La comisión bancaria cambia de tramo'
+            : null;
+
+        return [
+            $this->fila('Pago 1 · ya realizado', 'no cambia', $pago1, $pago1Usd, $pct1Antes, $pago1, $pago1Usd, (float) ($calc['pct1'] ?? 0), true, $rmb, 0),
+            $this->fila('Pago 2 · pendiente', $rmb ? 'con el T.C. de hoy' : null, $pago2Antes, (float) ($calc['pago2_usd_antes'] ?? 0), $pct2Antes, (float) ($calc['pago2'] ?? 0), (float) ($calc['pago2_usd'] ?? 0), (float) ($calc['pct2'] ?? 0), false, $rmb, (float) ($calc['tc_hoy'] ?? 0)),
+            $this->fila('Comisiones', trim('Bancaria $'.number_format((float) ($calc['bancaria_nueva'] ?? 0), 2).' · Administrativa $'.number_format((float) ($calc['admin_nueva'] ?? 0), 2).($notaBancaria ? ' · '.$notaBancaria : '')), $comisionAntes, $comisionAntes, null, $comisionAhora, $comisionAhora, null, false, false, 0),
+            $this->fila('Total', null, $totalAntes, $totalAntes, null, $totalAhora, $totalAhora, null, false, false, 0),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fila(string $label, ?string $sub, float $antes, float $antesUsd, ?float $antesPct, float $ahora, float $ahoraUsd, ?float $ahoraPct, bool $gris, bool $rmb, float $tc): array
+    {
+        return [
+            'label' => $label,
+            'sub' => $sub,
+            'antes' => $antes,
+            'antes_usd' => $antesUsd,
+            'antes_pct' => $antesPct,
+            'ahora' => $ahora,
+            'ahora_usd' => $ahoraUsd,
+            'ahora_pct' => $ahoraPct,
+            'gris' => $gris,
+            'rmb' => $rmb,
+            'tc' => $tc > 0 ? $tc : null,
         ];
     }
 
