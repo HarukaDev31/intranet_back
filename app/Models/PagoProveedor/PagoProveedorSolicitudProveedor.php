@@ -379,4 +379,9 @@ class PagoProveedorSolicitudProveedor extends Model
 
         return $ready ? self::TASK_RECEIPT : self::TASK_PROVIDER_DATA;
     }
+
+    public function cambiosCarga(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(PagoProveedorCambioCarga::class, 'request_provider_id');
+    }
 }

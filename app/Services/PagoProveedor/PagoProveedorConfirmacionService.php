@@ -111,7 +111,9 @@ class PagoProveedorConfirmacionService
             if ($rate <= 0) {
                 throw new PagoProveedorException('El tipo de cambio debe ser mayor a 0.');
             }
-            $pending = $solicitud->proveedores->contains(fn (PagoProveedorSolicitudProveedor $provider) => $provider->exchange_rate_pending);
+            // El pago 2 con cambio de valor de carga tiene su propio paso de tipo de cambio.
+            $waitsForPaymentTwo = fn (PagoProveedorSolicitudProveedor $provider) => !empty($provider->summary_json['pago2_tc_pendiente'] ?? null);
+            $pending = $solicitud->proveedores->contains(fn (PagoProveedorSolicitudProveedor $provider) => $provider->exchange_rate_pending && !$waitsForPaymentTwo($provider));
             if (!$pending) {
                 throw new PagoProveedorException('No hay una cuota 2 esperando tipo de cambio.');
             }
@@ -119,11 +121,12 @@ class PagoProveedorConfirmacionService
             $solicitud->exchange_rate_confirmed = true;
             $solicitud->save();
             foreach ($solicitud->proveedores as $provider) {
-                if (!$provider->exchange_rate_pending) {
+                if (!$provider->exchange_rate_pending || $waitsForPaymentTwo($provider)) {
                     continue;
                 }
                 $provider->exchange_rate_pending = false;
                 $provider->save();
+                app(PagoProveedorCambioCargaService::class)->afterInstallmentRate($provider, $rate, $actor);
             }
             $this->history->registrar(
                 PagoProveedorHistorial::ENTITY_REQUEST,
@@ -376,6 +379,10 @@ class PagoProveedorConfirmacionService
                     : null,
                 'pending_refund' => $this->pendingRefundSummary($provider),
                 'exchange_rate_pending' => (bool) $provider->exchange_rate_pending,
+                'cambio_carga' => app(PagoProveedorCambioCargaService::class)->present($provider),
+                'cambio_carga_tc' => app(PagoProveedorCambioCargaService::class)->ratePrefill($provider),
+                'puede_cambiar_pago2' => app(PagoProveedorCambioCargaService::class)->canChange($provider, 'pago2'),
+                'puede_cambiar_cuota2' => app(PagoProveedorCambioCargaService::class)->canChange($provider, 'cuota2'),
                 'can_complete' => $this->canComplete($provider),
                 'complete_label' => 'Marcar como Completado',
             ],
@@ -542,6 +549,16 @@ class PagoProveedorConfirmacionService
                 'key' => 'payment_refund',
                 'label' => 'Reembolso del pago 2',
                 'done' => $paymentRefund && !$this->refundOpen($paymentRefund),
+                'blocks' => true,
+                'owner' => PagoProveedorSolicitudProveedor::OWNER_OTHER,
+            ];
+        }
+        // Reembolso aproximado sin T.C. real todavía: la etapa no se cierra hasta tener el importe exacto.
+        if (app(PagoProveedorCambioCargaService::class)->awaitsExactRefund($provider)) {
+            $items[] = [
+                'key' => 'cargo_change_refund',
+                'label' => 'Devolución exacta por cambio de valor de carga',
+                'done' => false,
                 'blocks' => true,
                 'owner' => PagoProveedorSolicitudProveedor::OWNER_OTHER,
             ];
@@ -871,10 +888,14 @@ class PagoProveedorConfirmacionService
         $covered = $result === PagoProveedorEjecucion::RESULT_COLLECT && $this->exchangeCovered($provider);
         $exchangeRefund = $provider->refunds->firstWhere('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE);
         $refundSettled = $exchangeRefund && !$this->refundOpen($exchangeRefund);
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $incluida = !empty($summary['reembolso_cambio_pendiente']) || $provider->refunds->contains(function ($refund) {
+            return is_array($refund->breakdown) && isset($refund->breakdown['cambio_carga']);
+        });
         $label = match ($result) {
             PagoProveedorEjecucion::RESULT_COLLECT => $covered ? 'Diferencia de cambio cobrada' : 'Diferencia de cambio por cobrar',
             PagoProveedorEjecucion::RESULT_REFUND => 'Diferencia de cambio a favor del cliente',
-            default => 'Diferencia de cambio en tolerancia',
+            default => $incluida ? 'Incluida en el reembolso exacto del cambio de valor de carga' : 'Diferencia de cambio en tolerancia',
         };
 
         return [
@@ -909,6 +930,10 @@ class PagoProveedorConfirmacionService
 
     private function exchangeDue(PagoProveedorSolicitudProveedor $provider): float
     {
+        $net = app(PagoProveedorCambioCargaService::class)->netToCollect($provider);
+        if ($net !== null) {
+            return $net;
+        }
         $due = 0.0;
         foreach ($provider->ejecuciones as $execution) {
             if ($execution->exchange_result === PagoProveedorEjecucion::RESULT_COLLECT) {

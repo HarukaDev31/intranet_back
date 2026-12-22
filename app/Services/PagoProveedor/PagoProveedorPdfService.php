@@ -401,7 +401,7 @@ class PagoProveedorPdfService
         $montoDiferencia = '$' . number_format(abs($diffUsd), 2, '.', ',');
         $tc = implode(' / ', array_values(array_unique($tasas)));
 
-        return [
+        $datos = [
             'cliente' => $this->nombrePropio((string) ($request->client_name ?? '')),
             'consolidado' => $request?->consolidation,
             'codigo_proveedor' => $provider->code_supplier,
@@ -428,7 +428,90 @@ class PagoProveedorPdfService
             'pagado_rmb' => round($pagado, 2),
             'pagos' => $pagos,
             'mostrar_cuentas' => $tipo === 'pagar',
+            'nota_cambio_carga' => $this->notaCambioCarga($provider, $diffUsd),
         ];
+
+        return array_merge($datos, $this->totalCambioCarga($provider, $diffUsd));
+    }
+
+    private function diferenciaOtrosPagos(PagoProveedorSolicitudProveedor $provider): float
+    {
+        return (float) $provider->ejecuciones
+            ->filter(fn ($execution) => (int) $execution->supplier_payment !== 2 && $execution->exchange_result !== \App\Models\PagoProveedor\PagoProveedorEjecucion::RESULT_WITHIN)
+            ->sum('exchange_difference_usd');
+    }
+
+    /**
+     * CV-05: con un reembolso por cambio de valor de carga, el balance muestra el neto (nuevo valor + tipo de cambio).
+     *
+     * @return array<string, mixed>
+     */
+    private function totalCambioCarga(PagoProveedorSolicitudProveedor $provider, float $diffUsd): array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')) {
+            return [];
+        }
+        $change = app(PagoProveedorCambioCargaService::class)->settledChange($provider);
+        if (!$change) {
+            return [];
+        }
+        // Balance general: a la devolución del cambio se suma la diferencia de los otros pagos fuera de tolerancia.
+        $otros = $this->diferenciaOtrosPagos($provider);
+        $neto = round((float) $change->reembolso_exacto + $otros, 2);
+        $tipo = $neto < -0.005 ? 'pagar' : ($neto > 0.005 ? 'devolver' : 'cero');
+        $monto = '$' . number_format(abs($neto), 2, '.', ',');
+        $cambio = ($diffUsd < 0 ? '-$' : '$') . number_format(abs($diffUsd), 2, '.', ',');
+
+        return [
+            'tipo' => $tipo,
+            'diferencia_titulo' => $tipo === 'devolver' ? 'DIFERENCIA A DEVOLVER' : 'DIFERENCIA A PAGAR',
+            'diferencia_nota' => ['pagar' => 'Por depositar', 'devolver' => 'A tu favor', 'cero' => 'Todo correcto'][$tipo],
+            'diferencia_usd' => abs($neto),
+            'diferencia_texto' => $monto,
+            'conclusion' => 'Diferencia de cambio de ' . $cambio . ': ya está incluida en el importe final.',
+            'mostrar_cuentas' => $tipo === 'pagar',
+        ];
+    }
+
+    private function notaCambioCarga(PagoProveedorSolicitudProveedor $provider, float $diffUsd): ?string
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')) {
+            return null;
+        }
+        $change = \App\Models\PagoProveedor\PagoProveedorCambioCarga::query()
+            ->where('request_provider_id', $provider->id)
+            ->where('kind', 'pago2')
+            ->orderByDesc('id')
+            ->first();
+        if (!$change) {
+            return null;
+        }
+        $sim = $change->moneda === 'RMB' ? '¥' : '$';
+        $base = 'El valor de carga se modificó antes del pago 2 (nueva proforma), de '.$sim.number_format((float) $change->valor_antes, 2, '.', ',').' a '.$sim.number_format((float) $change->valor_nuevo, 2, '.', ',');
+        if ($change->resultado === 'no_se_realizara') {
+            return $base.'; no se realizó el pago 2 y la diferencia de $'.number_format((float) $change->monto, 2, '.', ',').' se reembolsa aparte.';
+        }
+        if ($change->resultado === 'cobrar') {
+            return $base.'; la diferencia de $'.number_format((float) $change->monto, 2, '.', ',').' se depositó aparte.';
+        }
+        if ($change->reembolso_exacto !== null) {
+            $exacto = abs((float) $change->reembolso_exacto);
+            $aprox = (float) $change->monto;
+            $tc = round($exacto - $aprox, 2);
+            $signo = $tc < 0 ? '- $'.number_format(abs($tc), 2, '.', ',') : '+ $'.number_format($tc, 2, '.', ',');
+
+            // Si otro pago también tiene diferencia, la tarjeta suma ambas: aquí se explica el total.
+            $neto = (float) $change->reembolso_exacto;
+            $otros = $this->diferenciaOtrosPagos($provider);
+            $detalle = '$'.number_format($exacto, 2, '.', ',').' = $'.number_format($aprox, 2, '.', ',').' a tu favor por el nuevo valor '.$signo.' por el tipo de cambio.';
+            if (abs($otros) <= 0.005 || $neto < 0) {
+                return $base.'. Devolución total: '.$detalle;
+            }
+
+            return $base.'. Devolución por el cambio: '.$detalle.' Con $'.number_format(abs($otros), 2, '.', ',').($otros > 0 ? ' a favor' : ' en contra').' del pago 1, el total es $'.number_format(abs($neto + $otros), 2, '.', ',').'.';
+        }
+
+        return $base.'.';
     }
 
     /**
@@ -548,6 +631,7 @@ class PagoProveedorPdfService
             'filas' => $filas,
             'conclusion' => $datos['conclusion'],
             'mostrar_cuentas' => (bool) $datos['mostrar_cuentas'],
+            'nota_cambio_carga' => $datos['nota_cambio_carga'] ?? null,
             'cuentas' => [
                 ['banco' => 'BCP', 'color' => '#004a99', 'cuenta' => '191-4216222-1-10', 'cci' => '002-191-00421622211-0-57'],
                 ['banco' => 'Interbank', 'color' => '#009650', 'cuenta' => '200-3006218820', 'cci' => '003-200-003006218820-33'],

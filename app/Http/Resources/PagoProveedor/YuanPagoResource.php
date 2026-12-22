@@ -46,6 +46,9 @@ class YuanPagoResource extends JsonResource
             'supplier_code' => $provider->code_supplier,
             'supplier_name' => $provider->supplier_name,
             'client' => $provider->client_name ?: $provider->solicitud?->client_name,
+            'cargo_value_changed' => $provider->relationLoaded('cambiosCarga')
+                ? $provider->cambiosCarga->isNotEmpty()
+                : $provider->cambiosCarga()->exists(),
             'product' => $provider->product,
             'wechat' => $provider->datos?->wechat,
             'seller_name' => $provider->datos?->seller_name,

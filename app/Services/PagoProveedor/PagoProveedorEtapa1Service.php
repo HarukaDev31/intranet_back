@@ -697,7 +697,11 @@ class PagoProveedorEtapa1Service
             foreach (array_keys($aplicaciones) as $proveedorId) {
                 $elegido = $solicitud->proveedores->firstWhere('id', (int) $proveedorId);
                 if ($elegido?->exchange_rate_pending) {
-                    throw new PagoProveedorException('Confirma el tipo de cambio del día antes de registrar el abono de la cuota 2.');
+                    $summary = is_array($elegido->summary_json) ? $elegido->summary_json : [];
+                    $pago2 = !empty($summary['pago2_tc_pendiente']);
+                    throw new PagoProveedorException($pago2
+                        ? 'Confirma el tipo de cambio del pago 2 antes de registrar el depósito.'
+                        : 'Confirma el tipo de cambio del día antes de registrar el abono de la cuota 2.');
                 }
             }
             $evaluacion = $this->evaluador->evaluar((float) $payload['importe'], $aplicaciones, $saldos);
