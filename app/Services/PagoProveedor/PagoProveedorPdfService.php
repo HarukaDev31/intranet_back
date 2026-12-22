@@ -434,6 +434,13 @@ class PagoProveedorPdfService
         return array_merge($datos, $this->totalCambioCarga($provider, $diffUsd));
     }
 
+    private function diferenciaOtrosPagos(PagoProveedorSolicitudProveedor $provider): float
+    {
+        return (float) $provider->ejecuciones
+            ->filter(fn ($execution) => (int) $execution->supplier_payment !== 2 && $execution->exchange_result !== \App\Models\PagoProveedor\PagoProveedorEjecucion::RESULT_WITHIN)
+            ->sum('exchange_difference_usd');
+    }
+
     /**
      * CV-05: con un reembolso por cambio de valor de carga, el balance muestra el neto (nuevo valor + tipo de cambio).
      *
@@ -449,13 +456,11 @@ class PagoProveedorPdfService
             return [];
         }
         // Balance general: a la devolución del cambio se suma la diferencia de los otros pagos fuera de tolerancia.
-        $otros = (float) $provider->ejecuciones
-            ->filter(fn ($execution) => (int) $execution->supplier_payment !== 2 && $execution->exchange_result !== \App\Models\PagoProveedor\PagoProveedorEjecucion::RESULT_WITHIN)
-            ->sum('exchange_difference_usd');
+        $otros = $this->diferenciaOtrosPagos($provider);
         $neto = round((float) $change->reembolso_exacto + $otros, 2);
         $tipo = $neto < -0.005 ? 'pagar' : ($neto > 0.005 ? 'devolver' : 'cero');
         $monto = '$' . number_format(abs($neto), 2, '.', ',');
-        $cambio = ($diffUsd < 0 ? '−$' : '$') . number_format(abs($diffUsd), 2, '.', ',');
+        $cambio = ($diffUsd < 0 ? '-$' : '$') . number_format(abs($diffUsd), 2, '.', ',');
 
         return [
             'tipo' => $tipo,
@@ -493,9 +498,17 @@ class PagoProveedorPdfService
             $exacto = abs((float) $change->reembolso_exacto);
             $aprox = (float) $change->monto;
             $tc = round($exacto - $aprox, 2);
-            $signo = $tc < 0 ? '− $'.number_format(abs($tc), 2, '.', ',') : '+ $'.number_format($tc, 2, '.', ',');
+            $signo = $tc < 0 ? '- $'.number_format(abs($tc), 2, '.', ',') : '+ $'.number_format($tc, 2, '.', ',');
 
-            return $base.'. Devolución total: $'.number_format($exacto, 2, '.', ',').' = $'.number_format($aprox, 2, '.', ',').' a tu favor por el nuevo valor '.$signo.' por el tipo de cambio.';
+            // Si otro pago también tiene diferencia, la tarjeta suma ambas: aquí se explica el total.
+            $neto = (float) $change->reembolso_exacto;
+            $otros = $this->diferenciaOtrosPagos($provider);
+            $detalle = '$'.number_format($exacto, 2, '.', ',').' = $'.number_format($aprox, 2, '.', ',').' a tu favor por el nuevo valor '.$signo.' por el tipo de cambio.';
+            if (abs($otros) <= 0.005 || $neto < 0) {
+                return $base.'. Devolución total: '.$detalle;
+            }
+
+            return $base.'. Devolución por el cambio: '.$detalle.' Con $'.number_format(abs($otros), 2, '.', ',').($otros > 0 ? ' a favor' : ' en contra').' del pago 1, el total es $'.number_format(abs($neto + $otros), 2, '.', ',').'.';
         }
 
         return $base.'.';
