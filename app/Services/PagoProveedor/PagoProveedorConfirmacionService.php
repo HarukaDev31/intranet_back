@@ -124,6 +124,7 @@ class PagoProveedorConfirmacionService
                 }
                 $provider->exchange_rate_pending = false;
                 $provider->save();
+                app(PagoProveedorCambioCargaService::class)->afterInstallmentRate($provider, $rate, $actor);
             }
             $this->history->registrar(
                 PagoProveedorHistorial::ENTITY_REQUEST,
@@ -376,6 +377,10 @@ class PagoProveedorConfirmacionService
                     : null,
                 'pending_refund' => $this->pendingRefundSummary($provider),
                 'exchange_rate_pending' => (bool) $provider->exchange_rate_pending,
+                'cambio_carga' => app(PagoProveedorCambioCargaService::class)->present($provider),
+                'cambio_carga_tc' => app(PagoProveedorCambioCargaService::class)->ratePrefill($provider),
+                'puede_cambiar_pago2' => app(PagoProveedorCambioCargaService::class)->canChange($provider, 'pago2'),
+                'puede_cambiar_cuota2' => app(PagoProveedorCambioCargaService::class)->canChange($provider, 'cuota2'),
                 'can_complete' => $this->canComplete($provider),
                 'complete_label' => 'Marcar como Completado',
             ],
@@ -871,10 +876,14 @@ class PagoProveedorConfirmacionService
         $covered = $result === PagoProveedorEjecucion::RESULT_COLLECT && $this->exchangeCovered($provider);
         $exchangeRefund = $provider->refunds->firstWhere('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE);
         $refundSettled = $exchangeRefund && !$this->refundOpen($exchangeRefund);
+        $summary = is_array($provider->summary_json) ? $provider->summary_json : [];
+        $incluida = !empty($summary['reembolso_cambio_pendiente']) || $provider->refunds->contains(function ($refund) {
+            return is_array($refund->breakdown) && isset($refund->breakdown['cambio_carga']);
+        });
         $label = match ($result) {
             PagoProveedorEjecucion::RESULT_COLLECT => $covered ? 'Diferencia de cambio cobrada' : 'Diferencia de cambio por cobrar',
             PagoProveedorEjecucion::RESULT_REFUND => 'Diferencia de cambio a favor del cliente',
-            default => 'Diferencia de cambio en tolerancia',
+            default => $incluida ? 'Incluida en el reembolso exacto del cambio de valor de carga' : 'Diferencia de cambio en tolerancia',
         };
 
         return [

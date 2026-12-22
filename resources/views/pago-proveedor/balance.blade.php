@@ -151,6 +151,9 @@
             <div class="conclusion">{{ $conclusion }}</div>
         </div>
         <div class="nota-gris" style="font-size: 7.5pt; line-height: 3.3mm; margin-top: 2mm;">Cómo se calcula: los yuanes obtenidos son el monto cobrado multiplicado por el tipo de cambio aplicado; la diferencia es la resta entre los yuanes obtenidos y los yuanes pagados al proveedor.</div>
+        @if(!empty($nota_cambio_carga))
+            <div style="font-size: 7.8pt; color: #737373; font-weight: bold; margin-top: 1.6mm;">{{ $nota_cambio_carga }}</div>
+        @endif
     </div>
 
     {{-- Cuentas: solo cuando el cliente tiene que depositar la diferencia --}}

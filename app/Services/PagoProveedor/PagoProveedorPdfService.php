@@ -428,7 +428,41 @@ class PagoProveedorPdfService
             'pagado_rmb' => round($pagado, 2),
             'pagos' => $pagos,
             'mostrar_cuentas' => $tipo === 'pagar',
+            'nota_cambio_carga' => $this->notaCambioCarga($provider, $diffUsd),
         ];
+    }
+
+    private function notaCambioCarga(PagoProveedorSolicitudProveedor $provider, float $diffUsd): ?string
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')) {
+            return null;
+        }
+        $change = \App\Models\PagoProveedor\PagoProveedorCambioCarga::query()
+            ->where('request_provider_id', $provider->id)
+            ->where('kind', 'pago2')
+            ->orderByDesc('id')
+            ->first();
+        if (!$change) {
+            return null;
+        }
+        $sim = $change->moneda === 'RMB' ? '¥' : '$';
+        $base = 'El valor de carga se modificó antes del pago 2 (nueva proforma), de '.$sim.number_format((float) $change->valor_antes, 2, '.', ',').' a '.$sim.number_format((float) $change->valor_nuevo, 2, '.', ',');
+        if ($change->resultado === 'no_se_realizara') {
+            return $base.'; no se realizó el pago 2 y la diferencia de $'.number_format((float) $change->monto, 2, '.', ',').' se reembolsa aparte.';
+        }
+        if ($change->resultado === 'cobrar') {
+            return $base.'; la diferencia de $'.number_format((float) $change->monto, 2, '.', ',').' se depositó aparte.';
+        }
+        if ($change->reembolso_exacto !== null) {
+            $exacto = abs((float) $change->reembolso_exacto);
+            $aprox = (float) $change->monto;
+            $tc = round($exacto - $aprox, 2);
+            $signo = $tc < 0 ? '− $'.number_format(abs($tc), 2, '.', ',') : '+ $'.number_format($tc, 2, '.', ',');
+
+            return $base.'. Devolución total: $'.number_format($exacto, 2, '.', ',').' = $'.number_format($aprox, 2, '.', ',').' a tu favor por el nuevo valor '.$signo.' por el tipo de cambio.';
+        }
+
+        return $base.'.';
     }
 
     /**
@@ -548,6 +582,7 @@ class PagoProveedorPdfService
             'filas' => $filas,
             'conclusion' => $datos['conclusion'],
             'mostrar_cuentas' => (bool) $datos['mostrar_cuentas'],
+            'nota_cambio_carga' => $datos['nota_cambio_carga'] ?? null,
             'cuentas' => [
                 ['banco' => 'BCP', 'color' => '#004a99', 'cuenta' => '191-4216222-1-10', 'cci' => '002-191-00421622211-0-57'],
                 ['banco' => 'Interbank', 'color' => '#009650', 'cuenta' => '200-3006218820', 'cci' => '003-200-003006218820-33'],

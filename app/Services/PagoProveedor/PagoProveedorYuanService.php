@@ -475,6 +475,9 @@ class PagoProveedorYuanService
             if (!$manual && !$ratePending && $result === PagoProveedorEjecucion::RESULT_REFUND) {
                 app(PagoProveedorReembolsoService::class)->ensureExchange($provider, $actor);
             }
+            if (!$manual && !$ratePending) {
+                app(PagoProveedorCambioCargaService::class)->settleAfterPayment($provider, $execution, $actor);
+            }
 
             $this->history->registrar(
                 PagoProveedorHistorial::ENTITY_REQUEST,
@@ -955,6 +958,14 @@ class PagoProveedorYuanService
             return $total;
         }
         $first = is_array($payments[0] ?? null) ? $payments[0] : [];
+        $second = is_array($payments[1] ?? null) ? $payments[1] : [];
+        if (isset($first['yuan']) || isset($second['yuan'])) {
+            if ($paymentNumber <= 1) {
+                return round((float) ($first['yuan'] ?? 0), 2);
+            }
+
+            return round((float) ($second['yuan'] ?? max(0, $total - (float) ($first['yuan'] ?? 0))), 2);
+        }
         if (isset($first['porcentaje'])) {
             $share = (float) $first['porcentaje'] / 100;
         } else {
