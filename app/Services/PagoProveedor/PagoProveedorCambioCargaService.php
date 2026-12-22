@@ -562,6 +562,7 @@ class PagoProveedorCambioCargaService
                 'cuota1_usd' => $cuota1Usd,
                 'cuota2_usd_antes' => (float) ($c2['carga'] ?? 0),
                 'tc_hoy' => $tc ?? 0,
+                'tc_cotizacion' => $rate,
                 'bancaria_cuota2_antes' => (float) ($c2['bancaria'] ?? 0),
                 'admin_cuota2' => (float) ($c2['administrativa'] ?? 0),
                 'cobra_bancaria' => (bool) $provider->charges_bank_fee,
@@ -584,6 +585,7 @@ class PagoProveedorCambioCargaService
             'pago2_usd_antes' => (float) ($p2['carga'] ?? 0),
             'valor_usd_antes' => (float) $provider->cargo_value_usd,
             'tc_hoy' => $tc ?? 0,
+            'tc_cotizacion' => $rate,
             'bancaria_antes' => (float) $provider->bank_fee_amount,
             'admin_antes' => (float) $provider->admin_fee_amount,
             'cobra_bancaria' => (bool) $provider->charges_bank_fee,
@@ -684,13 +686,15 @@ class PagoProveedorCambioCargaService
             $pct2Antes = $antes > 0 ? round($cuota2Antes * 100 / $antes, 1) : 0;
             $comisionAntes = round((float) ($calc['bancaria_antes'] ?? 0) + (float) ($calc['admin_antes'] ?? 0), 2);
             $comisionAhora = round((float) ($calc['bancaria_nueva'] ?? 0) + (float) ($calc['admin_nueva'] ?? 0), 2);
+            $tcAntes = (float) ($input['tc_cotizacion'] ?? 0);
+            $tcAhora = (float) ($calc['tc_hoy'] ?? 0);
 
             return [
-                $this->fila('Cuota 1 · valor de carga', 'ya pagada · no cambia', $cuota1, $cuota1Usd, $pct1Antes, $cuota1, $cuota1Usd, (float) ($calc['pct1'] ?? 0), true, $rmb, (float) ($input['tc_hoy'] ?? 0)),
-                $this->fila('Cuota 1 · comisiones', 'ya pagadas · no cambian', $comisionAntes, $comisionAntes, null, $comisionAntes, $comisionAntes, null, true, false, 0),
-                $this->fila('Cuota 2 · valor de carga', null, $cuota2Antes, (float) ($calc['cuota2_usd_antes'] ?? 0), $pct2Antes, (float) ($calc['cuota2'] ?? 0), (float) ($calc['cuota2_usd'] ?? 0), (float) ($calc['pct2'] ?? 0), false, $rmb, (float) ($calc['tc_hoy'] ?? 0)),
-                $this->fila('Cuota 2 · comisiones', 'Bancaria $'.number_format((float) ($calc['bancaria_nueva'] ?? 0), 2).' · Administrativa $'.number_format((float) ($calc['admin_nueva'] ?? 0), 2), $comisionAntes, $comisionAntes, null, $comisionAhora, $comisionAhora, null, false, false, 0),
-                $this->fila('Total de la cuota 2', null, (float) ($calc['total_antes'] ?? 0), (float) ($calc['total_antes'] ?? 0), null, (float) ($calc['total_nuevo'] ?? 0), (float) ($calc['total_nuevo'] ?? 0), null, false, false, 0),
+                $this->fila('Cuota 1 · valor de carga', 'ya pagada · no cambia', $cuota1, $cuota1Usd, $pct1Antes, $cuota1, $cuota1Usd, (float) ($calc['pct1'] ?? 0), true, $rmb, $tcAntes, $tcAntes),
+                $this->fila('Cuota 1 · comisiones', 'ya pagadas · no cambian', $comisionAntes, $comisionAntes, null, $comisionAntes, $comisionAntes, null, true, false, 0, 0),
+                $this->fila('Cuota 2 · valor de carga', null, $cuota2Antes, (float) ($calc['cuota2_usd_antes'] ?? 0), $pct2Antes, (float) ($calc['cuota2'] ?? 0), (float) ($calc['cuota2_usd'] ?? 0), (float) ($calc['pct2'] ?? 0), false, $rmb, $tcAntes, $tcAhora),
+                $this->fila('Cuota 2 · comisiones', 'Bancaria $'.number_format((float) ($calc['bancaria_nueva'] ?? 0), 2).' · Administrativa $'.number_format((float) ($calc['admin_nueva'] ?? 0), 2), $comisionAntes, $comisionAntes, null, $comisionAhora, $comisionAhora, null, false, false, 0, 0),
+                $this->fila('Total de la cuota 2', null, (float) ($calc['total_antes'] ?? 0), (float) ($calc['total_antes'] ?? 0), null, (float) ($calc['total_nuevo'] ?? 0), (float) ($calc['total_nuevo'] ?? 0), null, false, false, 0, 0),
             ];
         }
 
@@ -706,19 +710,21 @@ class PagoProveedorCambioCargaService
         $notaBancaria = abs((float) ($calc['diff_bancaria'] ?? 0)) > 0.005
             ? 'La comisión bancaria cambia de tramo'
             : null;
+        $tcAntes = (float) ($input['tc_cotizacion'] ?? 0);
+        $tcAhora = (float) ($calc['tc_hoy'] ?? 0);
 
         return [
-            $this->fila('Pago 1 · ya realizado', 'no cambia', $pago1, $pago1Usd, $pct1Antes, $pago1, $pago1Usd, (float) ($calc['pct1'] ?? 0), true, $rmb, 0),
-            $this->fila('Pago 2 · pendiente', $rmb ? 'con el T.C. de hoy' : null, $pago2Antes, (float) ($calc['pago2_usd_antes'] ?? 0), $pct2Antes, (float) ($calc['pago2'] ?? 0), (float) ($calc['pago2_usd'] ?? 0), (float) ($calc['pct2'] ?? 0), false, $rmb, (float) ($calc['tc_hoy'] ?? 0)),
-            $this->fila('Comisiones', trim('Bancaria $'.number_format((float) ($calc['bancaria_nueva'] ?? 0), 2).' · Administrativa $'.number_format((float) ($calc['admin_nueva'] ?? 0), 2).($notaBancaria ? ' · '.$notaBancaria : '')), $comisionAntes, $comisionAntes, null, $comisionAhora, $comisionAhora, null, false, false, 0),
-            $this->fila('Total', null, $totalAntes, $totalAntes, null, $totalAhora, $totalAhora, null, false, false, 0),
+            $this->fila('Pago 1 · ya realizado', 'no cambia', $pago1, $pago1Usd, $pct1Antes, $pago1, $pago1Usd, (float) ($calc['pct1'] ?? 0), true, $rmb, $tcAntes, $tcAntes),
+            $this->fila('Pago 2 · pendiente', $rmb ? 'con el T.C. de hoy' : null, $pago2Antes, (float) ($calc['pago2_usd_antes'] ?? 0), $pct2Antes, (float) ($calc['pago2'] ?? 0), (float) ($calc['pago2_usd'] ?? 0), (float) ($calc['pct2'] ?? 0), false, $rmb, $tcAntes, $tcAhora),
+            $this->fila('Comisiones', trim('Bancaria $'.number_format((float) ($calc['bancaria_nueva'] ?? 0), 2).' · Administrativa $'.number_format((float) ($calc['admin_nueva'] ?? 0), 2).($notaBancaria ? ' · '.$notaBancaria : '')), $comisionAntes, $comisionAntes, null, $comisionAhora, $comisionAhora, null, false, false, 0, 0),
+            $this->fila('Total', null, $totalAntes, $totalAntes, null, $totalAhora, $totalAhora, null, false, false, 0, 0),
         ];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function fila(string $label, ?string $sub, float $antes, float $antesUsd, ?float $antesPct, float $ahora, float $ahoraUsd, ?float $ahoraPct, bool $gris, bool $rmb, float $tc): array
+    private function fila(string $label, ?string $sub, float $antes, float $antesUsd, ?float $antesPct, float $ahora, float $ahoraUsd, ?float $ahoraPct, bool $gris, bool $rmb, float $antesTc, float $ahoraTc): array
     {
         return [
             'label' => $label,
@@ -726,12 +732,13 @@ class PagoProveedorCambioCargaService
             'antes' => $antes,
             'antes_usd' => $antesUsd,
             'antes_pct' => $antesPct,
+            'antes_tc' => $antesTc > 0 ? $antesTc : null,
             'ahora' => $ahora,
             'ahora_usd' => $ahoraUsd,
             'ahora_pct' => $ahoraPct,
+            'ahora_tc' => $ahoraTc > 0 ? $ahoraTc : null,
             'gris' => $gris,
             'rmb' => $rmb,
-            'tc' => $tc > 0 ? $tc : null,
         ];
     }
 
