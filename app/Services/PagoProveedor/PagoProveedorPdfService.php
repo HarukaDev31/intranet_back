@@ -401,7 +401,7 @@ class PagoProveedorPdfService
         $montoDiferencia = '$' . number_format(abs($diffUsd), 2, '.', ',');
         $tc = implode(' / ', array_values(array_unique($tasas)));
 
-        return [
+        $datos = [
             'cliente' => $this->nombrePropio((string) ($request->client_name ?? '')),
             'consolidado' => $request?->consolidation,
             'codigo_proveedor' => $provider->code_supplier,
@@ -429,6 +429,38 @@ class PagoProveedorPdfService
             'pagos' => $pagos,
             'mostrar_cuentas' => $tipo === 'pagar',
             'nota_cambio_carga' => $this->notaCambioCarga($provider, $diffUsd),
+        ];
+
+        return array_merge($datos, $this->totalCambioCarga($provider, $diffUsd));
+    }
+
+    /**
+     * CV-05: con un reembolso por cambio de valor de carga, el balance muestra el neto (nuevo valor + tipo de cambio).
+     *
+     * @return array<string, mixed>
+     */
+    private function totalCambioCarga(PagoProveedorSolicitudProveedor $provider, float $diffUsd): array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')) {
+            return [];
+        }
+        $change = app(PagoProveedorCambioCargaService::class)->settledChange($provider);
+        if (!$change) {
+            return [];
+        }
+        $neto = (float) $change->reembolso_exacto;
+        $tipo = $neto < -0.005 ? 'pagar' : ($neto > 0.005 ? 'devolver' : 'cero');
+        $monto = '$' . number_format(abs($neto), 2, '.', ',');
+        $cambio = ($diffUsd < 0 ? '−$' : '$') . number_format(abs($diffUsd), 2, '.', ',');
+
+        return [
+            'tipo' => $tipo,
+            'diferencia_titulo' => $tipo === 'devolver' ? 'DIFERENCIA A DEVOLVER' : 'DIFERENCIA A PAGAR',
+            'diferencia_nota' => ['pagar' => 'Por depositar', 'devolver' => 'A tu favor', 'cero' => 'Todo correcto'][$tipo],
+            'diferencia_usd' => abs($neto),
+            'diferencia_texto' => $monto,
+            'conclusion' => 'Diferencia de cambio de ' . $cambio . ': ya está incluida en el importe final.',
+            'mostrar_cuentas' => $tipo === 'pagar',
         ];
     }
 

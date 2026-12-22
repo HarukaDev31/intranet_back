@@ -541,6 +541,7 @@ class PagoProveedorYuanService
             $execution->save();
 
             // La diferencia por tipo de cambio se recalcula con el monto corregido.
+            app(PagoProveedorCambioCargaService::class)->unsettle($provider);
             $provider->refunds()
                 ->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)
                 ->where('status', PagoProveedorReembolso::STATUS_CONSULT)
@@ -552,6 +553,9 @@ class PagoProveedorYuanService
             $provider->load(['ejecuciones', 'refunds']);
             if (!$manual && !$ratePending && $result === PagoProveedorEjecucion::RESULT_REFUND) {
                 app(PagoProveedorReembolsoService::class)->ensureExchange($provider, $actor);
+            }
+            if (!$manual && !$ratePending) {
+                app(PagoProveedorCambioCargaService::class)->settleAfterPayment($provider, $execution, $actor);
             }
             if (!$manual && !$ratePending) {
                 app(PagoProveedorConfirmacionService::class)->open($provider);
@@ -581,6 +585,7 @@ class PagoProveedorYuanService
                 throw new PagoProveedorException('Este pago ya no se puede deshacer: Ventas avanzó con la confirmación.');
             }
             $execution = $provider->ejecuciones->sortByDesc('id')->first();
+            app(PagoProveedorCambioCargaService::class)->unsettle($provider);
             $execution?->delete();
             $provider->refunds()
                 ->where('origin', PagoProveedorReembolso::ORIGIN_EXCHANGE)
@@ -1089,7 +1094,7 @@ class PagoProveedorYuanService
     private function rows(): Collection
     {
         return $this->rowsMemo ??= PagoProveedorSolicitudProveedor::query()
-            ->with(['solicitud.ingresos', 'solicitud.organizacion.pais', 'solicitud.organizacion.paisesHabilitados', 'datos', 'ejecuciones', 'exchangeDeposits', 'refunds'])
+            ->with(['solicitud.ingresos', 'solicitud.organizacion.pais', 'solicitud.organizacion.paisesHabilitados', 'datos', 'ejecuciones', 'exchangeDeposits', 'refunds', 'cambiosCarga'])
             ->where('currency', PagoProveedorCotizacionProveedor::CURRENCY_RMB)
             ->orderByDesc('id')
             ->get()
@@ -1201,6 +1206,7 @@ class PagoProveedorYuanService
             if ($calculo['result'] === PagoProveedorEjecucion::RESULT_REFUND) {
                 app(PagoProveedorReembolsoService::class)->ensureExchange($provider, $actor);
             }
+            app(PagoProveedorCambioCargaService::class)->settleAfterPayment($provider, $execution, $actor);
             app(PagoProveedorConfirmacionService::class)->open($provider);
             $this->history->registrar(
                 PagoProveedorHistorial::ENTITY_REQUEST,
