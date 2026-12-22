@@ -181,7 +181,8 @@ class CotizacionExportService
                             $q->where('P.estados', $request->estado_coordinacion);
                         }
                         if ($request->has('estado_china')) {
-                            $q->orWhere('P.estados_proveedor', $request->estado_china);
+                            $estados = \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china);
+                            $estados !== [] ? $q->orWhereIn('P.estados_proveedor', $estados) : $q->orWhere('P.estados_proveedor', $request->estado_china);
                         }
                     });
             });
@@ -325,7 +326,7 @@ class CotizacionExportService
 
         if ($request->filled('estado_china') && $request->estado_china !== 'todos') {
             $query->whereHas('proveedores', function ($sub) use ($request) {
-                $sub->where('estados_proveedor', $request->estado_china);
+                $sub->whereIn('estados_proveedor', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china));
             });
         }
 
@@ -402,7 +403,7 @@ class CotizacionExportService
                 $sub->select(DB::raw(1))
                     ->from('contenedor_consolidado_cotizacion_proveedores as proveedores')
                     ->whereRaw('proveedores.id_cotizacion = main.id')
-                    ->where('proveedores.estados_proveedor', $request->estado_china);
+                    ->whereIn('proveedores.estados_proveedor', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china));
             });
         }
         $asesoresResults = $asesoresQuery->get();
@@ -495,7 +496,7 @@ class CotizacionExportService
         }
 
         if ($request->has('estado_china') && $request->estado_china !== 'todos') {
-            $query->where('P.estados_proveedor', $request->estado_china);
+            $query->whereIn('P.estados_proveedor', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china));
         }
 
         if ($request->has('tipo_cliente') && $request->tipo_cliente !== 'todos') {

@@ -98,7 +98,7 @@ class GeneralExportService
                         $q->where('proveedores.estados', $request->estado_coordinacion);
                     })
                     ->when($request->has('estado_china') && $request->estado_china != 'todos', function ($q) use ($request) {
-                        $q->where('proveedores.estados_proveedor', $request->estado_china);
+                        $q->whereIn('proveedores.estados_proveedor', \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china));
                     });
             });
         }
