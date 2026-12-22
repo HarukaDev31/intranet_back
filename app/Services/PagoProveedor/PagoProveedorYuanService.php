@@ -1190,6 +1190,7 @@ class PagoProveedorYuanService
         $executions = PagoProveedorEjecucion::query()
             ->where('rate_pending', true)
             ->whereIn('request_provider_id', $request->proveedores()->pluck('id'))
+            ->orderBy('id')
             ->get();
         foreach ($executions as $execution) {
             $provider = $this->lock((int) $execution->request_provider_id);

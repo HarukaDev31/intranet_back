@@ -448,7 +448,11 @@ class PagoProveedorPdfService
         if (!$change) {
             return [];
         }
-        $neto = (float) $change->reembolso_exacto;
+        // Balance general: a la devolución del cambio se suma la diferencia de los otros pagos fuera de tolerancia.
+        $otros = (float) $provider->ejecuciones
+            ->filter(fn ($execution) => (int) $execution->supplier_payment !== 2 && $execution->exchange_result !== \App\Models\PagoProveedor\PagoProveedorEjecucion::RESULT_WITHIN)
+            ->sum('exchange_difference_usd');
+        $neto = round((float) $change->reembolso_exacto + $otros, 2);
         $tipo = $neto < -0.005 ? 'pagar' : ($neto > 0.005 ? 'devolver' : 'cero');
         $monto = '$' . number_format(abs($neto), 2, '.', ',');
         $cambio = ($diffUsd < 0 ? '−$' : '$') . number_format(abs($diffUsd), 2, '.', ',');
