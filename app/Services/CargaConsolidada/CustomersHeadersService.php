@@ -452,16 +452,16 @@ class CustomersHeadersService
             $query->where('CONT.id_pais', (int) $this->scalarFilter($idPais));
         }
 
-        if (!$this->isFilterAll($estadoChina)) {
-            $estadoFiltro = (string) $this->scalarFilter($estadoChina);
+        $estadosProveedor = \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina);
+        if ($estadosProveedor !== []) {
             if ($proveedorEstadoAlias) {
-                $query->where($proveedorEstadoAlias . '.estados_proveedor', $estadoFiltro);
+                $query->whereIn($proveedorEstadoAlias . '.estados_proveedor', $estadosProveedor);
             } else {
-                $query->whereExists(function ($sub) use ($estadoFiltro) {
+                $query->whereExists(function ($sub) use ($estadosProveedor) {
                     $sub->select(DB::raw(1))
                         ->from($this->tableProveedor . ' as PRF')
                         ->whereColumn('PRF.id_cotizacion', 'CC.id')
-                        ->where('PRF.estados_proveedor', $estadoFiltro);
+                        ->whereIn('PRF.estados_proveedor', $estadosProveedor);
                 });
             }
         }

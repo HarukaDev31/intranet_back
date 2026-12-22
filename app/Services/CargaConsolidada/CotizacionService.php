@@ -46,7 +46,7 @@ class CotizacionService
             if ($request->has('estado_coordinacion') || $request->has('estado_china')) {
                 $query->whereHas('proveedores', function ($query) use ($request) {
                     $query->where('estados', $request->estado_coordinacion)
-                        ->orWhere('estados_proveedor', $request->estado_china);
+                        ->when(\App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($request->estado_china), fn ($q, $estados) => $q->orWhereIn('estados_proveedor', $estados), fn ($q) => $q->orWhere('estados_proveedor', $request->estado_china));
                 });
             }
             // Aplicar filtros según el rol del usuario
