@@ -669,6 +669,16 @@ class PagoProveedorConfirmacionService
                 'owner' => PagoProveedorSolicitudProveedor::OWNER_OTHER,
             ];
         }
+        // Reembolso aproximado sin T.C. real todavía: la etapa no se cierra hasta tener el importe exacto.
+        if (app(PagoProveedorCambioCargaService::class)->awaitsExactRefund($provider)) {
+            $items[] = [
+                'key' => 'cargo_change_refund',
+                'label' => 'Devolución exacta por cambio de valor de carga',
+                'done' => false,
+                'blocks' => true,
+                'owner' => PagoProveedorSolicitudProveedor::OWNER_OTHER,
+            ];
+        }
         $openRefund = $this->openRefund($provider);
         if ($openRefund && $provider->second_payment_choice !== PagoProveedorSolicitudProveedor::PAYMENT_REFUND) {
             $items[] = [
