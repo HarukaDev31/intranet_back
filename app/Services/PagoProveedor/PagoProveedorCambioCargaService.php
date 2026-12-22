@@ -603,6 +603,19 @@ class PagoProveedorCambioCargaService
         $provider->unsetRelation('refunds');
     }
 
+    public function awaitsExactRefund(PagoProveedorSolicitudProveedor $provider): bool
+    {
+        $change = $this->latest($provider);
+        if (!$change || $change->kind !== PagoProveedorCambioCarga::KIND_PAYMENT) {
+            return false;
+        }
+        $provider->loadMissing('ejecuciones');
+
+        return $change->resultado === PagoProveedorCambioCargaCalculo::RESULT_REFUND
+            && $change->reembolso_exacto === null
+            && $provider->ejecuciones->contains(fn ($execution) => (int) $execution->supplier_payment === 2 && $execution->rate_pending);
+    }
+
     /**
      * Total a cobrar por tipo de cambio cuando la devolución exacta ya absorbió la diferencia del pago 2.
      */

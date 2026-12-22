@@ -255,6 +255,31 @@ class PagoProveedorMensajeService
             }
             $perPayment[] = '• *Pago '.$execution->supplier_payment.':* $'.$this->amount($difference);
         }
+        // Con cambio de valor de carga, el pago 2 ya no se informa como diferencia de cambio sino con su devolución exacta.
+        $change = \Illuminate\Support\Facades\Schema::hasTable('pago_proveedor_cambios_carga')
+            ? app(PagoProveedorCambioCargaService::class)->settledChange($provider)
+            : null;
+        if ($change) {
+            $exact = (float) $change->reembolso_exacto;
+            $collect = 0.0;
+            $refund = max(0, $exact);
+            $owed = max(0, -$exact);
+            $perPayment = [];
+            foreach ($provider->ejecuciones as $execution) {
+                if ((int) $execution->supplier_payment === 2 || $execution->exchange_result === PagoProveedorEjecucion::RESULT_WITHIN) {
+                    continue;
+                }
+                $difference = abs((float) $execution->exchange_difference_usd);
+                if ($execution->exchange_result === PagoProveedorEjecucion::RESULT_COLLECT) {
+                    $owed += $difference;
+                } else {
+                    $refund += $difference;
+                }
+                $perPayment[] = '• *Pago '.$execution->supplier_payment.':* $'.$this->amount($difference);
+            }
+            $collect = $owed;
+            $perPayment[] = '• *Cambio de valor de carga (pago 2):* $'.$this->amount(abs($exact));
+        }
         if ($perPayment === []) {
             return null;
         }
