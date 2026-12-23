@@ -43,7 +43,7 @@ class ContenedorCubicaje
     {
         $opciones = [];
         foreach (ChinaContainerRules::CONTAINER_TYPES as $tipo) {
-            $cbm = self::CBM_POR_TIPO[$tipo] ?? self::DEFAULT_CBM;
+            $cbm = self::CBM_POR_TIPO[$tipo];
             $opciones[] = [
                 'label' => $tipo.' · '.self::cbmTexto($cbm).' CBM',
                 'value' => $tipo,
