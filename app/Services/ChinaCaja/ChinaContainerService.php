@@ -8,6 +8,7 @@ use App\Models\ChinaCaja\ChinaContainerStage;
 use App\Models\ChinaCaja\ChinaFreightPayment;
 use App\Models\ChinaCaja\ChinaFreightPaymentItem;
 use App\Models\ChinaCaja\ChinaShippingOption;
+use App\Services\CargaConsolidada\ContenedorCubicaje;
 use App\Services\ChinaBilling\ChinaBillingCalculator;
 use App\Services\ChinaBilling\ChinaBillingReader;
 use App\Services\ChinaBilling\ChinaDraftService;
@@ -141,6 +142,9 @@ class ChinaContainerService
 
         DB::transaction(function () use ($containerId, $values, $actor) {
             ChinaContainerStage::query()->updateOrCreate(['container_id' => $containerId], $values + ['updated_by' => $actor['id']]);
+            if (array_key_exists('container_type', $values)) {
+                ContenedorCubicaje::sincronizarDesdeChina($containerId, $values['container_type']);
+            }
             foreach ([ChinaShippingOption::KIND_LINE => 'shipping_line', ChinaShippingOption::KIND_SHIPPER => 'shipper'] as $kind => $field) {
                 if (!empty($values[$field])) {
                     ChinaShippingOption::query()->firstOrCreate(['kind' => $kind, 'name' => $values[$field]]);
@@ -393,7 +397,17 @@ class ChinaContainerService
                     'usd_amount' => $freight?->usd_amount, 'paid_on' => $freight?->paid_on,
                     'manual' => (bool) ($freight->manual ?? false), 'voucher_name' => $freight?->voucher_name, 'voucher_url' => $this->url($freight?->voucher_path),
                 ],
-                'progress' => ChinaContainerRules::progress($data, (float) ($cbm[$id] ?? 0), $closed, $operation !== null, $today),
+                'cubicaje_maximo' => ContenedorCubicaje::maximo($container),
+                'progress' => ChinaContainerRules::progress(
+                    $data,
+                    (float) ($cbm[$id] ?? 0),
+                    $closed,
+                    $operation !== null,
+                    $today,
+                    ContenedorCubicaje::definido($container)
+                        ? min(ContenedorCubicaje::maximo($container), ChinaContainerRules::CBM_TO_UNLOCK)
+                        : null
+                ),
                 // PRY-26-0005: etapas solo desde el corte de consolidados (#20-2026); los anteriores salen sin estado de etapas.
                 'stages_visible' => $stagesDesde === '' || $closingOn === null || $closingOn >= $stagesDesde,
                 'status' => ChinaContainerRules::status([
