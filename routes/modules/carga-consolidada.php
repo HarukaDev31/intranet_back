@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\CargaConsolidada\ContenedorController;
+use App\Http\Controllers\CargaConsolidada\ContenedorCubicajeController;
 use App\Http\Controllers\CargaConsolidada\TipoClienteController;
 use App\Http\Controllers\CargaConsolidada\CotizacionController;
 use App\Http\Controllers\CargaConsolidada\ReasonDeleteCotizacionController;
@@ -87,6 +88,8 @@ Route::group(['prefix' => 'carga-consolidada', 'middleware' => ['jwt.auth', 'car
         Route::get('valid-containers-documentacion', [ContenedorController::class, 'getValidContainersDocumentacion']);
         Route::get('empresas', [ContenedorController::class, 'getEmpresasCreadas']);
         Route::get('paises', [ContenedorController::class, 'getPaisesHabilitados']);
+        Route::get('cubicaje-pendientes', [ContenedorCubicajeController::class, 'pendientes']);
+        Route::post('{id}/cubicaje', [ContenedorCubicajeController::class, 'definir']);
         Route::get('cargas-disponibles', [ContenedorController::class, 'getCargasDisponibles']);
         Route::get('cargas-disponibles-dropdown', [ContenedorController::class, 'getCargasDisponiblesDropdown']);
         Route::get('tc-yuan-global', [ContenedorController::class, 'getTcYuanGlobal']);

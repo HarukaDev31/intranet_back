@@ -34,6 +34,7 @@ use App\Support\CargaConsolidada\CargaLabel;
  * @property string|null $tipo_carga
  * @property string|null $naviera
  * @property string|null $tipo_contenedor
+ * @property string|float|int|null $cubicaje_maximo
  * @property string|null $canal_control
  * @property string|null $numero_dua
  * @property \Illuminate\Support\Carbon|null $fecha_zarpe
@@ -116,6 +117,7 @@ class Contenedor extends Model
         'tipo_carga',
         'naviera',
         'tipo_contenedor',
+        'cubicaje_maximo',
         'canal_control',
         'numero_dua',
         'fecha_zarpe',
@@ -211,6 +213,7 @@ class Contenedor extends Model
         'multa' => 'decimal:2',
         'f_inicio' => 'date',
         'limite_cbm_imo' => 'decimal:2',
+        'cubicaje_maximo' => 'decimal:2',
         'deleted_at' => 'datetime',
     ];
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Clientes;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\CargaConsolidada\Contenedor;
+use App\Services\CargaConsolidada\ContenedorCubicaje;
 use App\Helpers\UsuarioDatosFacturacionHelper;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use Illuminate\Support\Facades\Log;
@@ -13,8 +14,6 @@ use Carbon\Carbon;
 
 class ContainersController extends Controller
 {
-    protected $TOTAL_CBM_CONSOLIDADO_2025 = 67;
-
     /**
      * @OA\Get(
      *     path="/external/containers",
@@ -114,18 +113,18 @@ class ContainersController extends Controller
 
             // Formatear los datos según la estructura requerida
             $data = $contenedores->map(function ($contenedor) use ($cbmVendidos, $cotizacionesPorContenedor) {
-                // CBM confirmado por los cotizadores
+                // CBM confirmado por los cotizadores, contra el cubicaje definido cerca del cierre.
                 $cbmConfirmado = $cbmVendidos[$contenedor->id] ?? 0;
-                
-     
-                $progress = min(($cbmConfirmado / $this->TOTAL_CBM_CONSOLIDADO_2025) * 100, 100);
-                $progress = round($progress, 2); // Convertir a decimal (0-1)
-                
+                $cubicajeMaximo = ContenedorCubicaje::maximo($contenedor);
+                $progress = ContenedorCubicaje::progreso((float) $cbmConfirmado, $cubicajeMaximo);
+
                 // Determinar status basado en el estado
                 $status = 'active';
                 if ($contenedor->estado_china == Contenedor::CONTEDOR_CERRADO || 
                     $contenedor->estado_documentacion == Contenedor::CONTEDOR_CERRADO) {
                     $status = 'completed';
+                } elseif ($progress >= 100) {
+                    $status = 'full';
                 } elseif ($progress < 0.5) {
                     $status = 'inactive';
                 }
@@ -135,6 +134,8 @@ class ContainersController extends Controller
                     'carga' => (int)$contenedor->carga,
                     'type' => $contenedor->id_pais, // 1 = Perú, 2 = China
                     'progress' => $progress,
+                    'cubicaje_maximo' => $cubicajeMaximo,
+                    'tipo_contenedor' => $contenedor->tipo_contenedor ?: null,
                     'status' => $status,
                     'userIsPresent' => isset($cotizacionesPorContenedor[$contenedor->id]),
                     'closeDate' => $contenedor->f_cierre ? Carbon::parse($contenedor->f_cierre)->format('Y-m-d') : null,
