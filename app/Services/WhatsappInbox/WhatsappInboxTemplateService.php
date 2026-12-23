@@ -2,6 +2,7 @@
 
 namespace App\Services\WhatsappInbox;
 
+use App\Support\WhatsApp\RotuladoMensajes;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -36,6 +37,10 @@ class WhatsappInboxTemplateService
         'pb_rotulado_etiqueta_ropa_v1',
         'pb_rotulado_etiqueta_ropa_interior_v1',
         'pb_rotulado_etiqueta_maquinaria_v1',
+        'pb_rotulado_etiqueta_textil_v2',
+        'pb_rotulado_etiqueta_maquinaria_v2',
+        'pb_rotulado_etiqueta_vmp_v2',
+        'pb_rotulado_etiqueta_calzado_v2',
     ];
 
     /**
@@ -72,6 +77,10 @@ class WhatsappInboxTemplateService
         'pb_docs_recordatorio_proveedor_v1' => ['codigo_proveedor', 'documentos_faltantes'],
         'pb_docs_recordatorio_proveedor_v1_qa' => ['documentos_faltantes'],
         'pb_retraso_entrega_v1' => ['code_supplier', 'fecha'],
+        'pb_rotulado_etiqueta_textil_v2' => ['codigo_proveedor'],
+        'pb_rotulado_etiqueta_maquinaria_v2' => ['codigo_proveedor'],
+        'pb_rotulado_etiqueta_vmp_v2' => ['codigo_proveedor'],
+        'pb_rotulado_etiqueta_calzado_v2' => ['codigo_proveedor'],
     ];
 
     /**
@@ -124,6 +133,38 @@ class WhatsappInboxTemplateService
                 'text' => 'Dile a tu proveedor que envíe la carga a nuestro almacén en China',
                 'params' => [],
                 'header_format' => 'IMAGE',
+            ],
+            [
+                'name' => 'pb_rotulado_etiqueta_textil_v2',
+                'label' => 'Rotulado — Textil (ropa/tela/ropa interior)',
+                'language' => 'es_PE',
+                'text' => RotuladoMensajes::TEXTIL,
+                'params' => ['codigo_proveedor'],
+                'header_format' => 'DOCUMENT',
+            ],
+            [
+                'name' => 'pb_rotulado_etiqueta_maquinaria_v2',
+                'label' => 'Rotulado — Maquinaria',
+                'language' => 'es_PE',
+                'text' => RotuladoMensajes::MAQUINARIA,
+                'params' => ['codigo_proveedor'],
+                'header_format' => 'DOCUMENT',
+            ],
+            [
+                'name' => 'pb_rotulado_etiqueta_vmp_v2',
+                'label' => 'Rotulado — VMP (VIN y motor)',
+                'language' => 'es_PE',
+                'text' => RotuladoMensajes::VMP,
+                'params' => ['codigo_proveedor'],
+                'header_format' => 'DOCUMENT',
+            ],
+            [
+                'name' => 'pb_rotulado_etiqueta_calzado_v2',
+                'label' => 'Rotulado — Calzado',
+                'language' => 'es_PE',
+                'text' => RotuladoMensajes::CALZADO,
+                'params' => ['codigo_proveedor'],
+                'header_format' => 'DOCUMENT',
             ],
             [
                 'name' => 'pb_docs_consideraciones_doc_v1',
