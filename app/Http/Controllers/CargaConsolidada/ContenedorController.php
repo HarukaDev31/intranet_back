@@ -427,6 +427,7 @@ class ContenedorController extends Controller
                 'pais' => $c->pais,
                 'pais_iso2' => $c->paisFlag ? strtolower((string) $c->paisFlag->iso2) : null,
                 'tipo_contenedor' => $c->tipo_contenedor,
+                'cubicaje_maximo' => \App\Services\CargaConsolidada\ContenedorCubicaje::maximo($c),
                 'canal_control' => $c->canal_control,
                 'naviera' => $c->naviera,
                 'ajuste_valor' => $c->ajuste_valor,

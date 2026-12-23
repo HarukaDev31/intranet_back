@@ -30,11 +30,12 @@ class ChinaContainerRules
      *                                     `reservation_open` = se abrió a mano antes de los 60 CBM
      * @return array<string, mixed>
      */
-    public static function progress(array $data, float $cbm, bool $closed, bool $hasOperation, CarbonImmutable $today): array
+    public static function progress(array $data, float $cbm, bool $closed, bool $hasOperation, CarbonImmutable $today, ?float $unlockCbm = null): array
     {
+        $limite = $unlockCbm !== null && $unlockCbm > 0 ? $unlockCbm : self::CBM_TO_UNLOCK;
         $has = fn (string $key): bool => trim((string) ($data[$key] ?? '')) !== '' && ($key !== 'freight_usd' || (float) $data[$key] > 0);
         $missing = array_values(array_filter(self::RESERVATION, fn (string $key) => !$has($key), ARRAY_FILTER_USE_KEY));
-        $firstLocked = $cbm < self::CBM_TO_UNLOCK && empty($data['own_reservation']) && empty($data['reservation_open']);
+        $firstLocked = $cbm < $limite && empty($data['own_reservation']) && empty($data['reservation_open']);
         $first = $firstLocked ? 0 : count(self::RESERVATION) - count($missing);
         $second = count(array_filter([!empty($data['list_updated']), $has('bl_consignee'), $has('bl_description')]));
         $third = count(array_filter([$hasOperation, $has('bl_draft_path'), $has('bl_number')]));
@@ -42,7 +43,7 @@ class ChinaContainerRules
         $activates = $has('filling_on') ? CarbonImmutable::parse((string) $data['filling_on'])->subDays(2) : null;
         $stages = [
             ['number' => 1, 'title' => 'Reserva de contenedor', 'done' => $first, 'total' => count(self::RESERVATION),
-                'locked' => $firstLocked, 'lock_message' => 'Bloqueada hasta 60 CBM'],
+                'locked' => $firstLocked, 'lock_message' => 'Bloqueada hasta '.rtrim(rtrim(number_format($limite, 2, '.', ''), '0'), '.').' CBM'],
             ['number' => 2, 'title' => 'Días antes del llenado', 'done' => $second, 'total' => 3,
                 'locked' => $second === 0 && ($activates === null || $today->lt($activates)),
                 'lock_message' => $activates

@@ -38,6 +38,8 @@ class ChinaCajaRulesTest extends TestCase
 
         $this->assertSame([true, true, true], $locks(ChinaContainerRules::progress([], 59.9, false, false, $today)));
         $this->assertSame([false, true, true], $locks(ChinaContainerRules::progress([], 60, false, false, $today)));
+        $this->assertSame([false, true, true], $locks(ChinaContainerRules::progress([], 28, false, false, $today, 28)));
+        $this->assertSame([true, true, true], $locks(ChinaContainerRules::progress([], 27.9, false, false, $today, 28)));
         $this->assertSame([false, false, false], $locks(ChinaContainerRules::progress(['filling_on' => '2026-11-18'], 60, true, false, $today)));
         $this->assertTrue($locks(ChinaContainerRules::progress(['filling_on' => '2026-11-19'], 60, true, false, $today))[1]);
     }
