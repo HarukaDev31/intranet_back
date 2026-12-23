@@ -385,6 +385,72 @@
         "description": "Scope: cotizaciones-resumen:delete. Solo cotizaciones en estado COTIZADO (baja logica)."
       },
       "response": []
+    },
+    {
+      "name": "Listar recepciones de bodega",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/recepciones?code_supplier=&fecha_desde=&fecha_hasta=&per_page=20",
+          "host": ["{{baseUrl}}"],
+          "path": ["recepciones"],
+          "query": [
+            { "key": "code_supplier", "value": "", "description": "Codigo o shipping mark, exacto. Tambien shipping_mark o codigo." },
+            { "key": "fecha_desde", "value": "" },
+            { "key": "fecha_hasta", "value": "" },
+            { "key": "per_page", "value": "20" }
+          ]
+        },
+        "description": "Scope: recepciones:read. CBM real, peso, bultos, fecha de llegada y fotos de inspeccion de TU organizacion."
+      },
+      "response": []
+    },
+    {
+      "name": "Ver recepcion",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/recepciones/{{proveedorId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["recepciones", "{{proveedorId}}"]
+        },
+        "description": "Scope: recepciones:read. El id es el del proveedor."
+      },
+      "response": []
+    },
+    {
+      "name": "URL de una foto de inspeccion",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/recepciones/{{proveedorId}}/archivos/{{archivoId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["recepciones", "{{proveedorId}}", "archivos", "{{archivoId}}"]
+        },
+        "description": "Scope: recepciones:read. data.url es el archivo (se descarga sin token)."
+      },
+      "response": []
+    },
+    {
+      "name": "Registrar aviso de llegada a bodega",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"url\": \"https://tu-servidor.example/probusiness/recepciones\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/webhooks/recepciones",
+          "host": ["{{baseUrl}}"],
+          "path": ["webhooks", "recepciones"]
+        },
+        "description": "Scope: recepciones:webhook. La respuesta trae secret una sola vez. Firmamos el POST con HMAC-SHA256 en X-Probusiness-Signature."
+      },
+      "response": []
     }
   ]
 }

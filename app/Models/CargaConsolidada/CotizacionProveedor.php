@@ -4,6 +4,7 @@ namespace App\Models\CargaConsolidada;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use App\Models\CargaConsolidada\Contenedor;
 use App\Models\CargaConsolidada\CotizacionProveedorItems;
@@ -37,12 +38,14 @@ use App\Models\CargaConsolidada\Concerns\SincronizaOrganizacionId;
  * @property string|float|int|null $qty_box
  * @property string|float|int|null $qty_box_china
  * @property string|float|int|null $qty_pallet_china
+ * @property string|null $arrive_date_china
  * @property string|null $factura_comercial
  * @property string|null $excel_confirmacion
  * @property string|null $excel_confirmacion_drive_link
  * @property string|null $packing_list
  * @property-read Cotizacion|null $cotizacion
  * @property-read Contenedor|null $contenedor
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, AlmacenInspection> $inspectionAlmacen
  * @property-read \Illuminate\Database\Eloquent\Collection<int, CotizacionProveedorItems> $items
  */
 class CotizacionProveedor extends Model
@@ -165,16 +168,20 @@ class CotizacionProveedor extends Model
 
     /**
      * Relación con Contenedor
+     *
+     * @return BelongsTo<Contenedor, $this>
      */
-    public function contenedor()
+    public function contenedor(): BelongsTo
     {
         return $this->belongsTo(Contenedor::class, 'id_contenedor', 'id');
     }
 
     /**
      * Relación con AlmacenInspection
+     *
+     * @return HasMany<AlmacenInspection, $this>
      */
-    public function inspectionAlmacen()
+    public function inspectionAlmacen(): HasMany
     {
         return $this->hasMany(AlmacenInspection::class, 'id_proveedor');
     }
