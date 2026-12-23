@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Clientes;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\CargaConsolidada\Contenedor;
+use App\Models\CargaConsolidada\Scopes\OrganizacionScope;
 use App\Services\CargaConsolidada\ContenedorCubicaje;
 use App\Helpers\UsuarioDatosFacturacionHelper;
 use Tymon\JWTAuth\Facades\JWTAuth;
@@ -55,8 +56,18 @@ class ContainersController extends Controller
                 ], 401);
             }
 
-            // Obtener contenedores no completados (estado_china != CERRADO)
-            $query = Contenedor::with('pais')
+            // El portal de clientes no usa el usuario staff: el alcance sale de X-Org-Key / origen.
+            $orgId = (int) $request->attributes->get('organizacion_id', 0);
+            if ($orgId <= 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Organización no válida',
+                ], 403);
+            }
+
+            $query = Contenedor::withoutGlobalScope(OrganizacionScope::class)
+                ->with('pais')
+                ->where('organizacion_id', $orgId)
                 ->where('estado_china', '!=', Contenedor::CONTEDOR_CERRADO)
                 ->where('empresa', '!=', 1);
 
