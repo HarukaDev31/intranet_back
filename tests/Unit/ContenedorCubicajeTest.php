@@ -27,7 +27,14 @@ class ContenedorCubicajeTest extends TestCase
     {
         $opciones = ContenedorCubicaje::opciones();
         $this->assertNotEmpty($opciones);
-        $this->assertSame('20 GP', $opciones[1]['value']);
-        $this->assertStringContainsString('CBM', $opciones[1]['label']);
+        $this->assertSame('20 pies', $opciones[0]['value']);
+        $this->assertSame('20 pies · 27 CBM', $opciones[0]['label']);
+        $this->assertSame('40 pies', $opciones[1]['value']);
+        $this->assertSame('40 pies · 57 CBM', $opciones[1]['label']);
+        $this->assertSame('40 HQ', $opciones[2]['value']);
+        $this->assertSame('40 HQ · 67 CBM', $opciones[2]['label']);
+        $this->assertSame(27.0, ContenedorCubicaje::cbmDeTipo('20 pies'));
+        $this->assertSame(57.0, ContenedorCubicaje::cbmDeTipo('40 pies'));
+        $this->assertSame(67.0, ContenedorCubicaje::cbmDeTipo('40 HQ'));
     }
 }
