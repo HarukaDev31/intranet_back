@@ -4,14 +4,13 @@ namespace App\Services\CargaConsolidada;
 
 use App\Models\CargaConsolidada\Contenedor;
 use App\Models\Usuario;
-use App\Services\ChinaCaja\ChinaContainerRules;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
  * Cubicaje máximo del consolidado. Hasta definirlo, el portal de clientes usa 67 CBM.
- * Los tipos son los mismos de la reserva de China.
+ * El selector ofrece los tamaños de cotización y los de la reserva de China.
  */
 class ContenedorCubicaje
 {
@@ -20,17 +19,35 @@ class ContenedorCubicaje
     public const DIAS_AVISO = 7;
 
     /**
-     * Cubicaje máximo de cada tipo. 40 ST conserva los 67 CBM con los que ya se mide el consolidado.
+     * Cubicaje máximo de cada tipo. 40 HQ queda en 67 CBM, como el selector de cotización.
      *
      * @var array<string, float>
      */
     public const CBM_POR_TIPO = [
+        '20 pies' => 27.0,
+        '40 pies' => 57.0,
         'LCL' => 67.0,
         '20 GP' => 28.0,
         '20 ST' => 28.0,
         '40 NOR' => 67.0,
         '40 ST' => 67.0,
-        '40 HQ' => 76.0,
+        '40 HQ' => 67.0,
+    ];
+
+    /**
+     * Orden del selector: primero los tamaños de cotización, después los de China.
+     *
+     * @var array<int, string>
+     */
+    public const TIPOS_SELECTOR = [
+        '20 pies',
+        '40 pies',
+        '40 HQ',
+        'LCL',
+        '20 GP',
+        '20 ST',
+        '40 NOR',
+        '40 ST',
     ];
 
     public static function columnaLista(): bool
@@ -42,7 +59,7 @@ class ContenedorCubicaje
     public static function opciones(): array
     {
         $opciones = [];
-        foreach (ChinaContainerRules::CONTAINER_TYPES as $tipo) {
+        foreach (self::TIPOS_SELECTOR as $tipo) {
             $cbm = self::CBM_POR_TIPO[$tipo];
             $opciones[] = [
                 'label' => $tipo.' · '.self::cbmTexto($cbm).' CBM',
