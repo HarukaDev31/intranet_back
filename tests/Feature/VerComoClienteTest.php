@@ -43,6 +43,12 @@ class VerComoClienteTest extends TestCase
             $table->integer('organizacion_id');
             $table->string('url_clientes')->nullable();
         });
+        Schema::create('contenedor_consolidado_cotizacion', function (Blueprint $table) {
+            $table->id();
+            $table->string('correo')->nullable();
+            $table->integer('organizacion_id')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+        });
         $this->servicio = new ImpersonacionClienteService();
     }
 
@@ -126,6 +132,35 @@ class VerComoClienteTest extends TestCase
 
         $sinCuenta = (new Cliente())->forceFill(['correo' => 'nadie@example.test', 'organizacion_id' => 1]);
         $this->assertSame('SIN_CUENTA', $this->servicio->cuentaDeCliente($sinCuenta)['error']);
+    }
+
+    public function test_con_varias_cuentas_las_lista_y_solo_abre_una_de_ellas(): void
+    {
+        $con = $this->usuario(['email' => 'Henry@example.test', 'dni' => '40000001', 'organizacion_id' => 1, 'created_at' => '2026-04-21 10:00:00']);
+        $sin = $this->usuario(['email' => 'henry2@example.test', 'dni' => '40000001', 'organizacion_id' => 1]);
+        $ajena = $this->usuario(['email' => 'otro@example.test', 'dni' => '40000002', 'organizacion_id' => 1]);
+        $otraOrg = $this->usuario(['email' => 'henry3@example.test', 'dni' => '40000001', 'organizacion_id' => 2]);
+        DB::table('contenedor_consolidado_cotizacion')->insert([
+            ['correo' => 'Henry@example.test', 'organizacion_id' => 1, 'deleted_at' => null],
+            ['correo' => 'Henry@example.test', 'organizacion_id' => 1, 'deleted_at' => '2026-05-01 00:00:00'],
+            ['correo' => 'Henry@example.test', 'organizacion_id' => 2, 'deleted_at' => null],
+            ['correo' => 'otro@example.test', 'organizacion_id' => 1, 'deleted_at' => null],
+        ]);
+        $cliente = (new Cliente())->forceFill(['documento' => '40000001', 'organizacion_id' => 1]);
+
+        $cuenta = $this->servicio->cuentaDeCliente($cliente);
+        $this->assertSame('CUENTA_AMBIGUA', $cuenta['error']);
+        $this->assertSame([
+            ['id' => $con, 'email' => 'Henry@example.test', 'creada' => '21/04/2026', 'cotizaciones' => 1],
+            ['id' => $sin, 'email' => 'henry2@example.test', 'creada' => null, 'cotizaciones' => 0],
+        ], $this->servicio->resumenCuentas($cuenta['cuentas']));
+
+        $this->assertSame($sin, $this->servicio->cuentaDeCliente($cliente, $sin)['user']->id);
+        foreach ([$ajena, $otraOrg, 9999] as $id) {
+            $rechazada = $this->servicio->cuentaDeCliente($cliente, $id);
+            $this->assertNull($rechazada['user']);
+            $this->assertSame('CUENTA_NO_VALIDA', $rechazada['error']);
+        }
     }
 
     private function pasar(string $metodo, string $token): int

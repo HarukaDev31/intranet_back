@@ -15,7 +15,7 @@ class VerComoClienteController extends Controller
 {
     private const MENSAJES = [
         'SIN_CUENTA' => 'Este cliente todavía no tiene una cuenta en el portal.',
-        'CUENTA_AMBIGUA' => 'Hay más de una cuenta del portal con los datos de este cliente.',
+        'CUENTA_NO_VALIDA' => 'La cuenta elegida no corresponde a este cliente.',
     ];
 
     /** Link de un solo uso para ver el portal como el cliente de la cotización (solo Coordinación). */
@@ -26,7 +26,7 @@ class VerComoClienteController extends Controller
             return response()->json(['success' => false, 'message' => 'Cotización no encontrada'], 404);
         }
 
-        return $this->responderLink($request, $impersonacion, $impersonacion->cuentaDeCotizacion($cotizacion), [
+        return $this->responderLink($request, $impersonacion, $impersonacion->cuentaDeCotizacion($cotizacion, $this->cuentaElegida($request)), [
             'id_cotizacion' => $idCotizacion,
         ]);
     }
@@ -40,13 +40,21 @@ class VerComoClienteController extends Controller
             return response()->json(['success' => false, 'message' => 'Cliente no encontrado'], 404);
         }
 
-        return $this->responderLink($request, $impersonacion, $impersonacion->cuentaDeCliente($cliente), [
+        return $this->responderLink($request, $impersonacion, $impersonacion->cuentaDeCliente($cliente, $this->cuentaElegida($request)), [
             'id_cliente' => $id,
         ]);
     }
 
+    /** ID de la cuenta que el usuario eligió en el selector, si el cliente tiene varias. */
+    private function cuentaElegida(Request $request): ?int
+    {
+        $datos = $request->validate(['user_id' => 'nullable|integer|min:1']);
+
+        return isset($datos['user_id']) ? (int) $datos['user_id'] : null;
+    }
+
     /**
-     * @param array{user: \App\Models\User|null, error: string|null} $cuenta
+     * @param array{user: \App\Models\User|null, error: string|null, cuentas: \Illuminate\Support\Collection<int, \App\Models\User>} $cuenta
      * @param array<string, int> $origen
      */
     private function responderLink(
@@ -60,12 +68,21 @@ class VerComoClienteController extends Controller
             return response()->json(['success' => false, 'message' => 'Solo el personal interno puede abrir el portal de un cliente.'], 403);
         }
 
+        if ($cuenta['error'] === 'CUENTA_AMBIGUA') {
+            // No es un error: la intranet muestra el selector y vuelve a pedir el link con user_id.
+            return response()->json([
+                'success' => true,
+                'code' => 'CUENTA_AMBIGUA',
+                'data' => ['cuentas' => $impersonacion->resumenCuentas($cuenta['cuentas'])],
+            ]);
+        }
+
         if ($cuenta['user'] === null) {
             return response()->json([
                 'success' => false,
                 'code' => $cuenta['error'],
                 'message' => self::MENSAJES[$cuenta['error']] ?? 'No se pudo abrir el portal del cliente.',
-            ], $cuenta['error'] === 'SIN_CUENTA' ? 404 : 409);
+            ], $cuenta['error'] === 'SIN_CUENTA' ? 404 : 422);
         }
 
         return response()->json([
