@@ -19,7 +19,7 @@ class SeguimientoImportacionService
 
     /**
      * @param object $cotizacion monto, logistica_final, impuestos_final, cargo_entrega_pdf_firmado_url
-     * @param object $contenedor fechas del contenedor, carga, canal_control, naviera
+     * @param object $contenedor fechas del contenedor (incluye f_cierre), carga, canal_control, naviera
      * @param Collection $pagos pagos de la cotización (id_concept, monto, status, payment_date, confirmation_date)
      * @param array|null $recepcion ['date' => ..., 'description' => ...] si hay inspección en almacén
      * @param bool $tieneDocumentosAduana archivos de aduana distintos de 'impuestos'
@@ -100,7 +100,7 @@ class SeguimientoImportacionService
             $pasos['levante']['description'] = "Podemos retirar el contenedor de aduanas.";
         }
 
-        if ($contenedor->carga < 13) {
+        if (ReglaEntregaImportacion::esHistorica($contenedor->carga, $contenedor->f_cierre)) {
             $this->completar($pasos, 'entregado', $contenedor->created_at);
         } else {
             if (!empty($cotizacion->cargo_entrega_pdf_firmado_url)) {
