@@ -1271,6 +1271,7 @@ class ClienteService
                     'provincia' => $provinciaName ?? ($cliente->provincia ?? null),
                     'origen' => $no_como_entero_final,
                     'fecha' => $cliente->fecha ? $cliente->fecha->format('d/m/Y') : null,
+                'tiene_cuenta_portal' => ($usersPorCliente[$cliente->id] ?? null) !== null,
                 'categoria' => $categoria,
                 'primer_servicio' => $primerServicio ? [
                     'servicio' => $primerServicio['servicio'],

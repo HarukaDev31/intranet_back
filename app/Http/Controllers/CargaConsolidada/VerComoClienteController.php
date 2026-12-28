@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\CargaConsolidada;
 
 use App\Http\Controllers\Controller;
+use App\Models\BaseDatos\Clientes\Cliente;
 use App\Models\CargaConsolidada\Cotizacion;
+use App\Models\Usuario;
 use App\Services\Auth\ImpersonacionClienteService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,7 +26,40 @@ class VerComoClienteController extends Controller
             return response()->json(['success' => false, 'message' => 'Cotización no encontrada'], 404);
         }
 
-        $cuenta = $impersonacion->cuentaDeCotizacion($cotizacion);
+        return $this->responderLink($request, $impersonacion, $impersonacion->cuentaDeCotizacion($cotizacion), [
+            'id_cotizacion' => $idCotizacion,
+        ]);
+    }
+
+    /** Link de un solo uso desde la base de datos de clientes (cualquier usuario interno de su organización). */
+    public function storeDesdeCliente(Request $request, int $id, ImpersonacionClienteService $impersonacion): JsonResponse
+    {
+        // El scope de organización del modelo deja fuera a los clientes de otras organizaciones.
+        $cliente = Cliente::query()->find($id);
+        if (! $cliente instanceof Cliente) {
+            return response()->json(['success' => false, 'message' => 'Cliente no encontrado'], 404);
+        }
+
+        return $this->responderLink($request, $impersonacion, $impersonacion->cuentaDeCliente($cliente), [
+            'id_cliente' => $id,
+        ]);
+    }
+
+    /**
+     * @param array{user: \App\Models\User|null, error: string|null} $cuenta
+     * @param array<string, int> $origen
+     */
+    private function responderLink(
+        Request $request,
+        ImpersonacionClienteService $impersonacion,
+        array $cuenta,
+        array $origen
+    ): JsonResponse {
+        $interno = JWTAuth::user();
+        if (! $interno instanceof Usuario) {
+            return response()->json(['success' => false, 'message' => 'Solo el personal interno puede abrir el portal de un cliente.'], 403);
+        }
+
         if ($cuenta['user'] === null) {
             return response()->json([
                 'success' => false,
@@ -36,7 +71,7 @@ class VerComoClienteController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'url' => $impersonacion->crearLink($cuenta['user'], (int) JWTAuth::user()->getKey(), $idCotizacion, $request->ip()),
+                'url' => $impersonacion->crearLink($cuenta['user'], (int) $interno->getKey(), $origen, $request->ip()),
             ],
         ]);
     }
