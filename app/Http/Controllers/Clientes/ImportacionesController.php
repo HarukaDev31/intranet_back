@@ -13,83 +13,11 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\CargaConsolidada\CotizacionProveedor;
 use App\Models\CargaConsolidada\AlmacenInspection;
 use App\Models\CargaConsolidada\Pago;
+use App\Services\Clientes\SeguimientoImportacionService;
 
 class ImportacionesController extends Controller
 {
     use FileTrait;
-
-    private $pasoCompleted = 'COMPLETADO';
-    private $pasoPending = 'PENDIENTE';
-    private $pasosSeguimiento;
-
-    public function __construct()
-    {
-        $this->pasosSeguimiento = [
-            [
-                'key' => 'carga_recibida',
-                'name' => 'Carga Recibida',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-            [
-                'key' => 'llenado_de_contenedor',
-                'name' => 'LLenado de contenedor',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'Almacen Yiwu'
-            ],
-            [
-                'key' => 'zarpe',
-                'name' => 'Zarpe',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-            [
-                'key' => 'en_trayecto',
-                'name' => 'En Trayecto',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-            [
-                'key' => 'declaracion_aduanera',
-                'name' => 'Declaracion aduanera',
-                'status' => $this->pasoPending,
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-            [
-                'key' => 'arribo',
-                'name' => 'Arribo',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-
-            [
-                'key' => 'levante',
-                'name' => 'Levante',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-            [
-                'key' => 'pago',
-                'name' => 'Pago',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ],
-            [
-                'key' => 'entregado',
-                'name' => 'Entregado',
-                'status' => $this->pasoPending,
-                'date' => '-',
-                'description' => 'La carga ha sido recibida en el almacén'
-            ]
-        ];
-    }
 
     /**
      * @OA\Get(
@@ -585,102 +513,49 @@ class ImportacionesController extends Controller
                 ], 401);
             }
             //get contenedor from id_cotizacion with uuid
-            $idContenedor = Cotizacion::where('uuid', $uuid)->first()->id_contenedor;
-            $contenedor = Contenedor::where('id', $idContenedor)->first();
             $cotizacion = Cotizacion::where('uuid', $uuid)->first();
+            $contenedor = Contenedor::where('id', $cotizacion->id_contenedor)->first();
             $idCotizacion = $cotizacion->id;
+
+            $recepcion = null;
             $hasInspection = CotizacionProveedor::where('id_cotizacion', $idCotizacion)->whereHas('inspectionAlmacen')->exists();
             if ($hasInspection) {
                 //get gile with min last_modified_at
                 $file = AlmacenInspection::where('id_cotizacion', $idCotizacion)->orderBy('last_modified', 'asc')->first();
-                $this->pasosSeguimiento[0]['status'] = $this->pasoCompleted;
-                $this->pasosSeguimiento[0]['date'] = $file->last_modified;
-                //description is Inspeccion en Yiwu \n Cajas is qty_box_china and volumen_doc from provideer 
+                //description is Inspeccion en Yiwu \n Cajas is qty_box_china and volumen_doc from provideer
                 // sum of qty_box_china and cbm_total_china and valor_doc from provideer
-                $this->pasosSeguimiento[0]['description'] = "Inspeccion en Yiwu \n Cajas: " . $cotizacion->getSumQtyBoxChinaAttribute();
                 $maxVol = max($cotizacion->getSumCbmTotalChinaAttribute(), $cotizacion->getSumVolumeDocAttribute());
-                $this->pasosSeguimiento[0]['description'] .= " \n Volumen: " . $maxVol . " m3";
+                $recepcion = [
+                    'date' => $file->last_modified,
+                    'description' => "Inspeccion en Yiwu \n Cajas: " . $cotizacion->getSumQtyBoxChinaAttribute()
+                        . " \n Volumen: " . $maxVol . " m3",
+                ];
             }
-            if ($contenedor->lista_embarque_url) {
-                $this->pasosSeguimiento[1]['status'] = $this->pasoCompleted;
-                $this->pasosSeguimiento[1]['date'] = $contenedor->lista_embarque_uploaded_at;
-            }
-            //if contenedor has fecha_zarpe
-            if ($contenedor->fecha_zarpe) {
-                //if current date > fecha_zarpe
-                if (date('Y-m-d') >= $contenedor->fecha_zarpe) {
-                    $this->pasosSeguimiento[2]['status'] = $this->pasoCompleted;
-                }
-                $this->pasosSeguimiento[2]['date'] = $contenedor->fecha_zarpe;
-                //tambien if current date > fecha_zarpe sum 2 days
-                if (date('Y-m-d') >= date('Y-m-d', strtotime($contenedor->fecha_zarpe . ' + 2 days'))) {
-                    $this->pasosSeguimiento[3]['status'] = $this->pasoCompleted;
-                    $this->pasosSeguimiento[3]['date'] = date('Y-m-d', strtotime($contenedor->fecha_zarpe . ' + 2 days'));
-                    $this->pasosSeguimiento[3]['description'] = "El contenedor va camino al puerto del Callao-Peru";
-                }
-                //description is naviera: $contenedor->naviera
-                $this->pasosSeguimiento[2]['description'] = "Naviera: " . $contenedor->naviera;
-            }
-            if ($contenedor->fecha_declaracion) {
-                if (date('Y-m-d') >= $contenedor->fecha_declaracion) {
-                    $this->pasosSeguimiento[4]['status'] = $this->pasoCompleted;
-                }
-                $this->pasosSeguimiento[4]['date'] = $contenedor->fecha_declaracion;
-                //description canal control: $contenedor->canal_control
-                $this->pasosSeguimiento[4]['description'] = "Canal control: " . $contenedor->canal_control . " Esperando Levante";
-            }
-            if ($contenedor->fecha_arribo) {
-                if (date('Y-m-d') >= $contenedor->fecha_arribo) {
-                    $this->pasosSeguimiento[5]['status'] = $this->pasoCompleted;
-                }
-                $this->pasosSeguimiento[5]['date'] = $contenedor->fecha_arribo;
-                $this->pasosSeguimiento[5]['description'] = "El contenedor ha llegado al puerto del Callao-Peru";
-            }
-            if ($contenedor->fecha_levante) {
-                if (date('Y-m-d') >= $contenedor->fecha_levante) {
-                    $this->pasosSeguimiento[6]['status'] = $this->pasoCompleted;
-                }
-                $this->pasosSeguimiento[6]['date'] = $contenedor->fecha_levante;
-                $this->pasosSeguimiento[6]['description'] = "Podemos retirar el contenedor de aduanas.";
-            }
-            //for pagos sum all pagos for this cotizacion and if sum >logistica_final + impuestos_final then pago is completed and date is last payment date from file
 
-            $pagos = Pago::where('id_cotizacion', $idCotizacion)->get();
-            if ($pagos->count() > 0) {
-                $totalPagos = $pagos->sum('monto');
-                if (round($totalPagos, 2) >= round($cotizacion->logistica_final + $cotizacion->impuestos_final, 2)) {
-                    $this->pasosSeguimiento[7]['status'] = $this->pasoCompleted;
-                    if ($pagos->where('status', '!=', 'CONFIRMADO')->count() > 0) {
-                        $this->pasosSeguimiento[7]['description'] = "Tu pago ha sido recibido, pero aún no ha sido confirmado";
-                        $this->pasosSeguimiento[7]['date'] = $pagos->last()->payment_date;
-                    } else {
-                        $this->pasosSeguimiento[7]['description'] = "Tu pago ha sido confirmado exitosamente";
-                        //confirm date is last payment date from file
-                        $this->pasosSeguimiento[7]['date'] = $pagos->last()->confirmation_date ?? $pagos->last()->payment_date;
-                    }
-                }
-            }
-            //FIRST CHECK IF container->carga to int >11
-            if ($contenedor->carga < 13) {
-                $this->pasosSeguimiento[8]['status'] = $this->pasoCompleted;
-                $this->pasosSeguimiento[8]['date'] = $contenedor->created_at;
-            } else {
-                //check if exists any row in consolidado_delivery_form_lima_conformidad or consolidado_delivery_form_provincia_conformidad with id_cotizacion
-                $deliveryFormLimaConformidad = DB::table('consolidado_delivery_form_lima_conformidad')->where('id_cotizacion', $idCotizacion)->first();
-                $deliveryFormProvinciaConformidad = DB::table('consolidado_delivery_form_province_conformidad')->where('id_cotizacion', $idCotizacion)->first();
-                if ($deliveryFormLimaConformidad) {
-                    $this->pasosSeguimiento[8]['status'] = $this->pasoCompleted;
-                    $this->pasosSeguimiento[8]['date'] = $deliveryFormLimaConformidad->created_at;
-                }
-                if ($deliveryFormProvinciaConformidad) {
-                    $this->pasosSeguimiento[8]['status'] = $this->pasoCompleted;
-                    $this->pasosSeguimiento[8]['date'] = $deliveryFormProvinciaConformidad->fecha_conformidad;
-                }
-            }
+            $pagos = Pago::where('id_cotizacion', $idCotizacion)->orderBy('id')->get();
+
+            //documentos que sube Documentacion (se excluye el campo de impuestos pagados)
+            $tieneDocumentosAduana = DB::table('carga_consolidada_aduana_files')
+                ->where('id_contenedor', $contenedor->id)
+                ->where(function ($query) {
+                    $query->whereNull('tipo')->orWhere('tipo', '!=', 'impuestos');
+                })
+                ->exists();
+
+            $pasos = (new SeguimientoImportacionService())->armar(
+                $cotizacion,
+                $contenedor,
+                $pagos,
+                $recepcion,
+                $tieneDocumentosAduana,
+                DB::table('consolidado_delivery_form_lima_conformidad')->where('id_cotizacion', $idCotizacion)->first(),
+                DB::table('consolidado_delivery_form_province_conformidad')->where('id_cotizacion', $idCotizacion)->first(),
+                date('Y-m-d')
+            );
 
             return response()->json([
                 'success' => true,
-                'data' => $this->pasosSeguimiento,
+                'data' => $pasos,
                 'carga' => $contenedor->carga
             ]);
         } catch (\Exception $e) {
