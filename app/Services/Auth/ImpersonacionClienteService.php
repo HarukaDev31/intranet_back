@@ -7,8 +7,10 @@ use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\User;
 use App\Support\Organizacion\OrganizacionPortalUrls;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Tymon\JWTAuth\Facades\JWTAuth;
@@ -28,30 +30,33 @@ class ImpersonacionClienteService
 
     private const SEGUNDOS_CODIGO = 60;
 
+    private const MAX_CUENTAS = 10;
+
     /**
-     * @return array{user: User|null, error: string|null}
+     * @return array{user: User|null, error: string|null, cuentas: Collection<int, User>}
      */
-    public function cuentaDeCotizacion(Cotizacion $cotizacion): array
+    public function cuentaDeCotizacion(Cotizacion $cotizacion, ?int $idElegida = null): array
     {
-        return $this->cuentaDeContacto($cotizacion);
+        return $this->cuentaDeContacto($cotizacion, $idElegida);
     }
 
     /**
-     * @return array{user: User|null, error: string|null}
+     * @return array{user: User|null, error: string|null, cuentas: Collection<int, User>}
      */
-    public function cuentaDeCliente(Cliente $cliente): array
+    public function cuentaDeCliente(Cliente $cliente, ?int $idElegida = null): array
     {
-        return $this->cuentaDeContacto($cliente);
+        return $this->cuentaDeContacto($cliente, $idElegida);
     }
 
     /**
      * Cuenta del portal del contacto. Solo coincidencias exactas (correo, luego documento, luego teléfono) y dentro
-     * de su organización: si hay más de una cuenta no se elige ninguna.
+     * de su organización: si hay más de una cuenta se devuelven todas para que el usuario interno elija.
+     * La cuenta elegida solo vale si está entre las del contacto: nunca se abre un ID cualquiera.
      *
      * @param Cotizacion|Cliente $contacto
-     * @return array{user: User|null, error: string|null}
+     * @return array{user: User|null, error: string|null, cuentas: Collection<int, User>}
      */
-    private function cuentaDeContacto(Model $contacto): array
+    private function cuentaDeContacto(Model $contacto, ?int $idElegida): array
     {
         $orgId = OrganizacionPortalUrls::orgIdFromParent($contacto);
         $correo = trim((string) $contacto->getAttribute('correo'));
@@ -60,10 +65,10 @@ class ImpersonacionClienteService
 
         $busquedas = [];
         if ($correo !== '') {
-            $busquedas[] = fn () => $this->usuarios($orgId)->where('email', $correo)->limit(2)->get();
+            $busquedas[] = fn () => $this->usuarios($orgId)->where('email', $correo)->orderBy('id')->limit(self::MAX_CUENTAS)->get();
         }
         if ($documento !== '') {
-            $busquedas[] = fn () => $this->usuarios($orgId)->where('dni', $documento)->limit(2)->get();
+            $busquedas[] = fn () => $this->usuarios($orgId)->where('dni', $documento)->orderBy('id')->limit(self::MAX_CUENTAS)->get();
         }
         if (strlen($telefono) >= 8) {
             $busquedas[] = fn () => $this->usuarios($orgId)
@@ -83,15 +88,60 @@ class ImpersonacionClienteService
         foreach ($busquedas as $buscar) {
             /** @var Collection<int, User> $usuarios */
             $usuarios = $buscar();
-            if ($usuarios->count() === 1) {
-                return ['user' => $usuarios->first(), 'error' => null];
+            if ($usuarios->isEmpty()) {
+                continue;
             }
-            if ($usuarios->count() > 1) {
-                return ['user' => null, 'error' => 'CUENTA_AMBIGUA'];
+            if ($idElegida !== null) {
+                $elegida = $usuarios->first(fn (User $user) => (int) $user->getKey() === $idElegida);
+
+                return ['user' => $elegida, 'error' => $elegida === null ? 'CUENTA_NO_VALIDA' : null, 'cuentas' => $usuarios];
+            }
+
+            return $usuarios->count() === 1
+                ? ['user' => $usuarios->first(), 'error' => null, 'cuentas' => $usuarios]
+                : ['user' => null, 'error' => 'CUENTA_AMBIGUA', 'cuentas' => $usuarios];
+        }
+
+        return ['user' => null, 'error' => 'SIN_CUENTA', 'cuentas' => new Collection()];
+    }
+
+    /**
+     * Datos para distinguir las cuentas de un mismo cliente en el selector.
+     *
+     * @param Collection<int, User> $cuentas
+     * @return list<array{id: int, email: string, creada: string|null, cotizaciones: int}>
+     */
+    public function resumenCuentas(Collection $cuentas): array
+    {
+        $correos = $cuentas->map(fn (User $user) => trim((string) $user->getAttribute('email')))->filter()->unique()->values()->all();
+        $porCorreo = [];
+        $primera = $cuentas->first();
+        if ($correos !== [] && $primera instanceof User) {
+            $filas = DB::table('contenedor_consolidado_cotizacion')
+                ->where('organizacion_id', OrganizacionPortalUrls::orgIdFromParent($primera))
+                ->whereIn('correo', $correos)
+                ->whereNull('deleted_at')
+                ->selectRaw('correo, COUNT(*) as total')
+                ->groupBy('correo')
+                ->get();
+            foreach ($filas as $fila) {
+                $llave = mb_strtolower(trim((string) $fila->correo));
+                $porCorreo[$llave] = ($porCorreo[$llave] ?? 0) + (int) $fila->total;
             }
         }
 
-        return ['user' => null, 'error' => 'SIN_CUENTA'];
+        $resumen = [];
+        foreach ($cuentas as $user) {
+            $creada = $user->getAttribute('created_at');
+            $resumen[] = [
+                'id' => (int) $user->getKey(),
+                'email' => trim((string) $user->getAttribute('email')),
+                'creada' => $creada === null ? null : Carbon::parse($creada)->format('d/m/Y'),
+                'cotizaciones' => $porCorreo[self::correo($user)] ?? 0,
+            ];
+        }
+
+        return $resumen;
     }
 
     /**
@@ -175,6 +225,11 @@ class ImpersonacionClienteService
                 $q->orWhereNull('organizacion_id')->orWhere('organizacion_id', 0);
             }
         });
+    }
+
+    private static function correo(User $user): string
+    {
+        return mb_strtolower(trim((string) $user->getAttribute('email')));
     }
 
     /** Solo dígitos, sin el prefijo de Perú. */
