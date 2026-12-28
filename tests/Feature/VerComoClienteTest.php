@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\JWTExternalMiddleware;
+use App\Models\BaseDatos\Clientes\Cliente;
 use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\User;
 use App\Services\Auth\ImpersonacionClienteService;
@@ -112,6 +113,19 @@ class VerComoClienteTest extends TestCase
     public function test_abrir_el_link_exige_sesion_interna(): void
     {
         $this->postJson('/api/carga-consolidada/contenedor/entrega/clientes/1/ver-como-cliente')->assertStatus(401);
+        $this->postJson('/api/base-datos/clientes/1/ver-como-cliente')->assertStatus(401);
+    }
+
+    public function test_desde_bd_clientes_usa_la_misma_busqueda_exacta(): void
+    {
+        $this->usuario(['email' => 'ana@example.test', 'organizacion_id' => 2]);
+        $ana = $this->usuario(['email' => 'ana@example.test', 'organizacion_id' => 1]);
+
+        $cliente = (new Cliente())->forceFill(['correo' => 'ana@example.test', 'organizacion_id' => 1]);
+        $this->assertSame($ana, $this->servicio->cuentaDeCliente($cliente)['user']->id);
+
+        $sinCuenta = (new Cliente())->forceFill(['correo' => 'nadie@example.test', 'organizacion_id' => 1]);
+        $this->assertSame('SIN_CUENTA', $this->servicio->cuentaDeCliente($sinCuenta)['error']);
     }
 
     private function pasar(string $metodo, string $token): int
@@ -135,7 +149,7 @@ class VerComoClienteTest extends TestCase
 
     private function codigo(User $user): string
     {
-        $url = $this->servicio->crearLink($user, 77, 10, null);
+        $url = $this->servicio->crearLink($user, 77, ['id_cotizacion' => 10], null);
         $this->assertStringStartsWith('https://clientes.example.test/ver-como-cliente#codigo=', $url);
 
         return explode('codigo=', $url)[1];

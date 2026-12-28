@@ -13,6 +13,7 @@ use App\Http\Controllers\BaseDatos\UsuarioDatosFacturacionImportController;
 use App\Http\Controllers\BaseDatos\ConsolidadoCotizacionAduanaTramitesController;
 use App\Http\Controllers\BaseDatos\TramiteAduanaDocumentosController;
 use App\Http\Controllers\BaseDatos\TramiteAduanaCatalogosController;
+use App\Http\Controllers\CargaConsolidada\VerComoClienteController;
 use App\Http\Controllers\UsuarioGrupoController;
 
 /*
@@ -150,6 +151,8 @@ Route::group(['prefix' => 'base-datos', 'middleware' => 'jwt.auth'], function ()
         Route::post('{id}/enviar-instrucciones-recuperacion-contrasena', [ClientesController::class, 'enviarInstruccionesRecuperacionContrasena']);
         Route::patch('{id}/contrasena', [ClientesController::class, 'actualizarContrasena']);
         Route::get('{id}/descargar-documentos', [ClientesController::class, 'descargarDocumentos']);
+        Route::post('{id}/ver-como-cliente', [VerComoClienteController::class, 'storeDesdeCliente'])
+            ->middleware('throttle:30,1')->whereNumber('id');
         Route::get('{id}', [ClientesController::class, 'show']);
         Route::delete('{id}', [ClientesController::class, 'destroy']);
         Route::put('{id}', [ClientesController::class, 'update']);
