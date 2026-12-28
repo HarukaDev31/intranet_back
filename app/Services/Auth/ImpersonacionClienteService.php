@@ -2,9 +2,11 @@
 
 namespace App\Services\Auth;
 
+use App\Models\BaseDatos\Clientes\Cliente;
 use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\User;
 use App\Support\Organizacion\OrganizacionPortalUrls;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -12,7 +14,8 @@ use Illuminate\Support\Str;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
 /**
- * «Ver como cliente»: Coordinación abre el portal de clientes con la cuenta del cliente de una entrega.
+ * «Ver como cliente»: un usuario interno abre el portal con la cuenta de un cliente, desde Entregas (Coordinación)
+ * o desde la base de datos de clientes.
  * La intranet recibe un link con un código de un solo uso; el portal lo canjea por una sesión corta de
  * solo lectura (JWTExternalMiddleware rechaza cualquier escritura con este token).
  */
@@ -26,17 +29,34 @@ class ImpersonacionClienteService
     private const SEGUNDOS_CODIGO = 60;
 
     /**
-     * Cuenta del portal del cliente de la cotización. Solo coincidencias exactas (correo, luego documento, luego
-     * teléfono) y dentro de su organización: si hay más de una cuenta no se elige ninguna.
-     *
      * @return array{user: User|null, error: string|null}
      */
     public function cuentaDeCotizacion(Cotizacion $cotizacion): array
     {
-        $orgId = OrganizacionPortalUrls::orgIdFromParent($cotizacion);
-        $correo = trim((string) $cotizacion->getAttribute('correo'));
-        $documento = trim((string) $cotizacion->getAttribute('documento'));
-        $telefono = self::telefono($cotizacion->getAttribute('telefono'));
+        return $this->cuentaDeContacto($cotizacion);
+    }
+
+    /**
+     * @return array{user: User|null, error: string|null}
+     */
+    public function cuentaDeCliente(Cliente $cliente): array
+    {
+        return $this->cuentaDeContacto($cliente);
+    }
+
+    /**
+     * Cuenta del portal del contacto. Solo coincidencias exactas (correo, luego documento, luego teléfono) y dentro
+     * de su organización: si hay más de una cuenta no se elige ninguna.
+     *
+     * @param Cotizacion|Cliente $contacto
+     * @return array{user: User|null, error: string|null}
+     */
+    private function cuentaDeContacto(Model $contacto): array
+    {
+        $orgId = OrganizacionPortalUrls::orgIdFromParent($contacto);
+        $correo = trim((string) $contacto->getAttribute('correo'));
+        $documento = trim((string) $contacto->getAttribute('documento'));
+        $telefono = self::telefono($contacto->getAttribute('telefono'));
 
         $busquedas = [];
         if ($correo !== '') {
@@ -74,8 +94,12 @@ class ImpersonacionClienteService
         return ['user' => null, 'error' => 'SIN_CUENTA'];
     }
 
-    /** Link al portal con un código de un solo uso. El código va en el fragmento: no llega a logs ni al Referer. */
-    public function crearLink(User $cliente, int $idUsuarioInterno, int $idCotizacion, ?string $ip): string
+    /**
+     * Link al portal con un código de un solo uso. El código va en el fragmento: no llega a logs ni al Referer.
+     *
+     * @param array<string, int> $origen desde dónde se abrió, para el log (id_cotizacion o id_cliente)
+     */
+    public function crearLink(User $cliente, int $idUsuarioInterno, array $origen, ?string $ip): string
     {
         $orgId = OrganizacionPortalUrls::orgIdFromParent($cliente);
         $codigo = Str::random(64);
@@ -88,9 +112,8 @@ class ImpersonacionClienteService
         Log::info('Ver como cliente: link generado', [
             'usuario_interno' => $idUsuarioInterno,
             'user_id' => (int) $cliente->getKey(),
-            'id_cotizacion' => $idCotizacion,
             'ip' => $ip,
-        ]);
+        ] + $origen);
 
         return OrganizacionPortalUrls::urlClientes($orgId).'/ver-como-cliente#codigo='.$codigo;
     }
