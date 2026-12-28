@@ -17,7 +17,7 @@ class SeguimientoImportacionServiceTest extends TestCase
                 'cargo_entrega_pdf_firmado_url' => null,
             ], $cotizacion),
             (object) array_merge([
-                'carga' => '20', 'created_at' => null, 'lista_embarque_url' => null, 'lista_embarque_uploaded_at' => null,
+                'carga' => '20', 'f_cierre' => '2026-10-01', 'created_at' => null, 'lista_embarque_url' => null, 'lista_embarque_uploaded_at' => null,
                 'fecha_zarpe' => null, 'naviera' => null, 'fecha_declaracion' => null, 'canal_control' => null,
                 'fecha_arribo' => null, 'f_puerto' => null, 'fecha_levante' => null,
             ], $contenedor),
@@ -101,8 +101,12 @@ class SeguimientoImportacionServiceTest extends TestCase
         $this->assertSame('PENDIENTE', $this->armar()['entregado']['status']);
     }
 
-    public function test_carga_menor_a_13_sale_entregada()
+    public function test_solo_las_historicas_de_2025_salen_entregadas_sin_constancia()
     {
-        $this->assertSame('COMPLETADO', $this->armar([], ['carga' => '12'])['entregado']['status']);
+        $historica = $this->armar([], ['carga' => '6', 'f_cierre' => Carbon::parse('2025-05-01')]);
+        $nueva = $this->armar([], ['carga' => '1', 'f_cierre' => '2027-01-10']);
+
+        $this->assertSame('COMPLETADO', $historica['entregado']['status']);
+        $this->assertSame('PENDIENTE', $nueva['entregado']['status']);
     }
 }

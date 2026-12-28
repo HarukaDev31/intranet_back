@@ -13,6 +13,7 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\CargaConsolidada\CotizacionProveedor;
 use App\Models\CargaConsolidada\AlmacenInspection;
 use App\Models\CargaConsolidada\Pago;
+use App\Services\Clientes\ReglaEntregaImportacion;
 use App\Services\Clientes\SeguimientoImportacionService;
 
 class ImportacionesController extends Controller
@@ -67,9 +68,7 @@ class ImportacionesController extends Controller
                 ->where('estado_cotizador', 'CONFIRMADO')
                 ->whereNotNull('estado_cliente')
                 ->whereNull('id_cliente_importacion')
-                ->whereHas('contenedor', function ($query) {
-                    $query->whereRaw('CAST(carga AS UNSIGNED) >= 13');
-                })
+                ->whereHas('contenedor')
                 ->whereHas('proveedores', function ($query) {
                     $query->where(DB::raw('(SELECT COUNT(*) FROM contenedor_consolidado_cotizacion_proveedores WHERE id_cotizacion = id)'), '>', 0);
                 })
@@ -101,10 +100,9 @@ class ImportacionesController extends Controller
                         });
                     }
                 })
-                //a where carga >11
-                //where not has any row in consolidado_delivery_form_lima_conformidad or consolidado_delivery_form_provincia_conformidad with id_cotizacion
-                ->where(DB::raw('(SELECT COUNT(*) FROM consolidado_delivery_form_lima_conformidad WHERE id_cotizacion = id)'), 0)
-                ->where(DB::raw('(SELECT COUNT(*) FROM consolidado_delivery_form_province_conformidad WHERE id_cotizacion = id)'), 0)
+                ->where(function ($query) {
+                    ReglaEntregaImportacion::soloNoEntregadas($query);
+                })
                 ->select('id', 'id_contenedor', 'qty_item', 'volumen_final', 'volumen', 'fob_final', 'logistica_final', 'fob', 'monto', 'estado_cliente', 'uuid', 'impuestos_final', 'impuestos')
                 ->orderBy('id', 'desc')
                 ->paginate($perPage);
@@ -221,15 +219,7 @@ class ImportacionesController extends Controller
                     }
                 })
                 ->where(function ($query) {
-                    $query->where(function ($q) {
-                        // Condición 1: Tiene conformidades de Lima y Provincia
-                        $q->where(DB::raw('(SELECT COUNT(*) FROM consolidado_delivery_form_lima_conformidad WHERE id_cotizacion = id)'), '>', 0)
-                          ->where(DB::raw('(SELECT COUNT(*) FROM consolidado_delivery_form_province_conformidad WHERE id_cotizacion = id)'), '>', 0);
-                    })
-                    ->orWhereHas('contenedor', function ($q) {
-                        // Condición 2: La carga es menor a 13
-                        $q->whereRaw('CAST(carga AS UNSIGNED) < 13');
-                    });
+                    ReglaEntregaImportacion::soloEntregadas($query);
                 })
                 ->select('id', 'id_contenedor', 'qty_item', 'volumen_final', 'fob_final', 'logistica_final', 'fob', 'monto', 'estado_cliente', 'uuid', 'impuestos_final', 'impuestos')
                 ->orderBy('id', 'desc')
