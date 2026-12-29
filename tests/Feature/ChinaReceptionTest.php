@@ -6,6 +6,7 @@ use App\Http\Controllers\CargaConsolidada\CotizacionProveedorController;
 use App\Http\Controllers\CargaConsolidada\CustomersController;
 use App\Models\Usuario;
 use App\Services\CargaConsolidada\CustomersHeadersService;
+use App\Services\CargaConsolidada\RotuladoPdfService;
 use App\Services\ChinaReception\ChinaReceptionRules;
 use App\Services\ChinaReception\ChinaReceptionService;
 use Illuminate\Database\Schema\Blueprint;
@@ -146,6 +147,32 @@ class ChinaReceptionTest extends TestCase
         $this->assertSame(403, app(CustomersController::class)->eliminarDocumento(1, $id)->getStatusCode());
         $this->actingAsRole(Usuario::ROL_ENCARGADO_CHINA);
         $this->assertCount(4, app(CustomersController::class)->eliminarDocumento(1, $id)->getData(true)['data']['documents']);
+    }
+
+    public function test_shipping_mark_baja_el_rotulado_del_proveedor_sin_avisar(): void
+    {
+        $this->customer(1, 'JEAN PIERRE', [10 => 'ZARA']);
+        $code = (string) DB::table(self::SUPPLIERS)->where('id', 10)->value('code_supplier');
+        $this->app->instance(RotuladoPdfService::class, new class extends RotuladoPdfService
+        {
+            public function buildHtmlForCotizacion($cliente, $supplierCode, $carga, $cotizacion = null)
+            {
+                return implode('|', [$cliente, $supplierCode, $carga]);
+            }
+
+            public function renderPdf($htmlContent)
+            {
+                return $htmlContent;
+            }
+        });
+
+        $response = app(CustomersController::class)->shippingMark(10);
+        $this->assertSame([200, 'application/pdf', 'JEAN PIERRE|'.$code.'|23'], [$response->getStatusCode(), $response->headers->get('Content-Type'), $response->getContent()]);
+        $this->assertSame(404, app(CustomersController::class)->shippingMark(999)->getStatusCode());
+        Queue::assertNothingPushed();
+
+        $this->actingAsRole(Usuario::ROL_COORDINACION);
+        $this->assertSame(403, app(CustomersController::class)->shippingMark(10)->getStatusCode());
     }
 
     /**
