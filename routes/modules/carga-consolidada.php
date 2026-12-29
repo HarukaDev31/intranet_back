@@ -408,6 +408,7 @@ Route::group(['prefix' => 'carga-consolidada', 'middleware' => ['jwt.auth', 'car
 
     // Customers global (Almacén China)
     Route::get('customers', [CustomersController::class, 'index']);
+    Route::get('customers/{idCotizacion}/recepcion', [CustomersController::class, 'recepcion'])->whereNumber('idCotizacion');
 
     // Boletín químico
     Route::group(['prefix' => 'boletin-quimico'], function () {

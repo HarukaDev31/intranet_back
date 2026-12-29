@@ -4,11 +4,14 @@ namespace App\Http\Controllers\CargaConsolidada;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use Exception;
+use App\Exceptions\ChinaBillingException;
 use App\Services\CargaConsolidada\CustomersHeadersService;
+use App\Services\ChinaReception\ChinaReceptionService;
 use App\Support\CargaConsolidada\ClientesVisibility;
 
 /**
@@ -20,6 +23,10 @@ class CustomersController extends Controller
     private $tableProveedor = 'contenedor_consolidado_cotizacion_proveedores';
     private $tableContenedor = 'carga_consolidada_contenedor';
     private $tablePais = 'pais';
+
+    public function __construct(private readonly ChinaReceptionService $reception)
+    {
+    }
 
     /**
      * GET /carga-consolidada/customers
@@ -43,6 +50,7 @@ class CustomersController extends Controller
                     'pagination' => $this->emptyPagination(),
                     'headers' => $this->emptyHeaders(),
                     'paises' => [],
+                    'tabs' => ['pending' => 0, 'completed' => 0],
                 ]);
             }
 
@@ -60,15 +68,22 @@ class CustomersController extends Controller
             $baseQuery = $this->baseCustomersQuery($orgIds);
             $this->applyCustomersFilters($baseQuery, $search, $idPais, $estadoChina, null, $fechaInicio, $fechaFin);
 
-            $pageQuery = clone $baseQuery;
-            $cotizacionesPage = $pageQuery
-                ->orderBy('CC.id', 'desc')
-                ->paginate($perPage, ['CC.id'], 'page', $page);
+            // Pending / Completed se calcula (no es un estado guardado): por eso se pagina sobre los ids ya clasificados.
+            $allIds = $baseQuery->orderBy('CC.id', 'desc')->pluck('CC.id')->map(function ($id) {
+                return (int) $id;
+            });
+            $missing = $this->reception->missingByQuote($allIds->all());
+            [$completed, $pending] = $allIds->partition(function ($id) use ($missing) {
+                return ChinaReceptionService::customerComplete($missing[$id] ?? []);
+            });
+            $tabs = ['pending' => $pending->count(), 'completed' => $completed->count()];
+            $tab = $request->input('tab');
+            $visibleIds = $tab === 'completed' ? $completed : ($tab === 'pending' ? $pending : $allIds);
+            $cotizacionesPage = new LengthAwarePaginator($visibleIds->forPage($page, $perPage)->values(), $visibleIds->count(), $perPage, $page);
+            $ids = $cotizacionesPage->items();
 
-            $items = collect($cotizacionesPage->items());
-            $ids = $items->pluck('id')->all();
-
-            $headers = $this->buildHeaders($orgIds, $search, $idPais, $estadoChina, $fechaInicio, $fechaFin);
+            // Los totales no dependen de la pestaña ni de los filtros.
+            $headers = $this->buildHeaders($orgIds);
             $paises = $this->buildPaises($orgIds);
 
             if (empty($ids)) {
@@ -85,6 +100,7 @@ class CustomersController extends Controller
                     ],
                     'headers' => $headers,
                     'paises' => $paises,
+                    'tabs' => $tabs,
                 ]);
             }
 
@@ -138,7 +154,7 @@ class CustomersController extends Controller
 
             $proveedores = $proveedoresQuery->get()->groupBy('id_cotizacion');
 
-            $data = collect($ids)->map(function ($id) use ($rows, $proveedores) {
+            $data = collect($ids)->map(function ($id) use ($rows, $proveedores, $missing, $search) {
                 $item = $rows->get($id);
                 if (!$item) {
                     return null;
@@ -148,7 +164,7 @@ class CustomersController extends Controller
                 $cerrado = strtoupper((string) $item->contenedor_estado_china) === 'COMPLETADO';
                 $provList = [];
                 if (isset($proveedores[$item->id])) {
-                    $provList = collect($proveedores[$item->id])->map(function ($p) {
+                    $provList = $this->matchingSuppliers($item, $proveedores[$item->id], $search)->map(function ($p) use ($missing) {
                         return [
                             'id' => $p->id,
                             'id_proveedor' => $p->id,
@@ -168,6 +184,7 @@ class CustomersController extends Controller
                             'estados' => $p->estados,
                             'arrive_date_china' => $p->arrive_date_china,
                             'arrive_date' => $p->arrive_date,
+                            'missing' => $missing[$p->id_cotizacion][$p->id] ?? [],
                         ];
                     })->values()->all();
                 }
@@ -189,6 +206,7 @@ class CustomersController extends Controller
                     'contenedor_estado_china' => $item->contenedor_estado_china,
                     'contenedor_cerrado' => $cerrado,
                     'proveedores' => $provList,
+                    'total_proveedores' => count($missing[$item->id] ?? []),
                 ];
             })->filter()->values();
 
@@ -205,6 +223,7 @@ class CustomersController extends Controller
                 ],
                 'headers' => $headers,
                 'paises' => $paises,
+                'tabs' => $tabs,
             ]);
         } catch (Exception $e) {
             Log::error('Error al obtener customers: ' . $e->getMessage());
@@ -213,6 +232,47 @@ class CustomersController extends Controller
                 'message' => 'Error al obtener customers.',
             ], 500);
         }
+    }
+
+    /**
+     * GET /carga-consolidada/customers/{idCotizacion}/recepcion: panel lateral con todos los proveedores del cliente.
+     */
+    public function recepcion($idCotizacion)
+    {
+        try {
+            $user = JWTAuth::parseToken()->authenticate();
+
+            return response()->json(['success' => true, 'data' => $this->reception->panel((int) $idCotizacion, $user->organizacionesPermitidas())]);
+        } catch (ChinaBillingException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
+        } catch (Exception $e) {
+            Log::error('Error al obtener la recepción de China: ' . $e->getMessage());
+
+            return response()->json(['success' => false, 'message' => 'No se pudo cargar la recepción.'], 500);
+        }
+    }
+
+    /**
+     * Si la búsqueda coincide con el proveedor y no con el cliente, solo se muestran esos proveedores.
+     *
+     * @param  \stdClass  $customer
+     * @param  \Illuminate\Support\Collection<int, \stdClass>  $suppliers
+     * @return \Illuminate\Support\Collection<int, \stdClass>
+     */
+    private function matchingSuppliers($customer, $suppliers, string $search)
+    {
+        $contains = function ($values) use ($search) {
+            return mb_stripos(implode(' ', $values), $search) !== false;
+        };
+        if ($search === '' || $contains([$customer->nombre, $customer->telefono, $customer->carga, $customer->pais])) {
+            return $suppliers;
+        }
+        $matches = $suppliers->filter(function ($supplier) use ($contains) {
+            return $contains([$supplier->supplier, $supplier->code_supplier, $supplier->products, $supplier->supplier_phone]);
+        });
+
+        // MySQL ignora tildes y PHP no: si aquí no coincide ninguno, se muestran todos.
+        return $matches->isEmpty() ? $suppliers : $matches->values();
     }
 
     private function baseCustomersQuery($orgIds)
