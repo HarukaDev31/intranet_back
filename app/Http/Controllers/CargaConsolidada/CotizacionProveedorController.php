@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\CargaConsolidada;
 
 use App\Http\Controllers\Controller;
+use App\Exceptions\ChinaBillingException;
+use App\Services\ChinaReception\ChinaReceptionRules;
+use App\Services\ChinaReception\ChinaReceptionService;
 use Illuminate\Http\Request;
 use App\Models\CargaConsolidada\CotizacionProveedor;
 use App\Models\CargaConsolidada\Cotizacion;
@@ -1598,6 +1601,23 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
             $idCotizacion = $proveedor->id_cotizacion;
             $supplierCode = $proveedor->code_supplier;
 
+            // Panel de Seguimiento: cajas y pallets por separado. Los totales siguen el mismo camino de siempre
+            // (estados y avisos no cambian); el detalle se guarda al final.
+            $recepcionChina = null;
+            if (array_key_exists('recepcion', $data)) {
+                if (!Usuario::esRolAlmacenChina($user->getNombreGrupo())) {
+                    return $this->jsonResponse(false, 'No tienes permiso para registrar medidas de China.', [], 403);
+                }
+                $detalle = is_string($data['recepcion']) ? json_decode($data['recepcion'], true) : $data['recepcion'];
+                unset($data['recepcion']);
+                try {
+                    $recepcionChina = ChinaReceptionRules::normalize(is_array($detalle) ? $detalle : []);
+                } catch (ChinaBillingException $e) {
+                    return $this->jsonResponse(false, $e->getMessage(), [], $e->status);
+                }
+                $data = array_merge($data, ChinaReceptionRules::totals($recepcionChina));
+            }
+
             if ((isset($data['supplier_phone']) || isset($data['supplier']))) {
                 $statusToUpdate = $this->providerCoordinacionOrderStatus[$this->STATUS_DATOS_PROVEEDOR] ?? 0;
                 $estadoProveedorOrder = $this->providerCoordinacionOrderStatus[$estadoProveedor] ?? 0;
@@ -1955,6 +1975,9 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
             // Actualizaciones masivas restantes
             if (!empty($data)) {
                 $proveedor->update($data);
+            }
+            if ($recepcionChina !== null) {
+                app(ChinaReceptionService::class)->store((int) $proveedor->id, $recepcionChina, $user->getIdUsuario());
             }
             if (!empty($avisarMedicionActualizada)) {
                 try {
@@ -3613,7 +3636,7 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
     private function allowedInspectionExtensions()
     {
         return [
-            'jpg', 'jpeg', 'png', 'gif', 'heic', 'heif', 'dng',
+            'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'dng',
             'mp4', 'mov', 'avi', 'mkv', 'webm', 'wmv', 'flv', 'vob',
             'm4v', '3gp', '3g2', 'mj2', 'm2ts', 'm2t', 'm2v', 'm4p', 'm4b', 'm4r',
         ];
@@ -3631,6 +3654,8 @@ identificar tus paquetes y diferenciarlas de los demás cuando llegue a nuestro 
             'image/jpg',
             'image/png',
             'image/gif',
+            'image/webp',
+            'image/bmp',
             'image/heic',
             'image/heif',
             'image/heic-sequence',
