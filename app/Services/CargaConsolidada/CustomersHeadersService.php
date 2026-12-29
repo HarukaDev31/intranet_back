@@ -174,6 +174,29 @@ class CustomersHeadersService
     }
 
     /**
+     * CBM declarado y CBM China por consolidado, con la misma suma que las tarjetas de buildForContenedor():
+     * la lista y el detalle de China deben mostrar lo mismo.
+     *
+     * @param array<int, int> $idContenedores
+     * @return array<int, array{peru: float, china: float}>
+     */
+    public function cbmPorContenedor(array $idContenedores): array
+    {
+        $query = DB::table($this->tableCotizacion . ' as CC')
+            ->join($this->tableProveedor . ' as PR', 'PR.id_cotizacion', '=', 'CC.id')
+            ->whereIn('CC.id_contenedor', $idContenedores)
+            ->whereNull('CC.deleted_at')
+            ->whereNull('CC.id_cliente_importacion');
+        ClientesVisibility::applyConfirmadoParaBd($query, 'CC');
+
+        return $query->groupBy('CC.id_contenedor')
+            ->selectRaw('CC.id_contenedor as id, COALESCE(SUM(' . $this->sqlCbmFull('PR') . '), 0) as peru, COALESCE(SUM(' . $this->sqlCbmChina('PR') . '), 0) as china')
+            ->get()
+            ->mapWithKeys(fn (object $row): array => [(int) $row->id => ['peru' => (float) $row->peru, 'china' => (float) $row->china]])
+            ->all();
+    }
+
+    /**
      * @param object|null $stats
      * @param float $cbmVendido
      * @param array<int, array<string, string>> $vendidoByCountry

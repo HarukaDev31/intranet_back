@@ -18,6 +18,9 @@ Front: `HarukaDev31/probusiness_intranetv3` (Nuxt). Prod = `main` ("Deploy PROD"
 - **Recepción China (Seguimiento / Customers)**: `app/Services/ChinaReception/*` (`ChinaReceptionRules` = reglas puras, `ChinaReceptionService` = lectura y guardado), `CustomersController`.
   Los totales (cajas + pallets) siguen en `cotizacion_proveedores` (`cbm_total_china`, `peso_china`…); el detalle está en `china_supplier_receptions` y `china_supplier_pallets`.
   Se guarda con el campo `recepcion` en `updateProveedorData`, que conserva estados y avisos.
+- **Consolidados de China**: `app/Services/ChinaReception/ChinaCargoService.php` (datos, BL y documentos; rutas `customers/consolidados/{id}`), `ChinaBlGoods` (lee `bl_description`: un producto por línea, `NOMBRE | HS CODE`).
+  `china_container_documents` guarda «Otro documento» y el nombre original de los packing; los packing siguen en `carga_consolidada_contenedor` y los BL en `china_container_stages`.
+  `customers?id_contenedor=` lista los clientes de un consolidado e incluye `container`. Para roles China el CBM de la lista de consolidados sale de `CustomersHeadersService::cbmPorContenedor` (igual que el detalle).
 - **Clientes = organizaciones** (socio/importador, tarifas con historial, rol, menú Pagos y usuario = correo con bcrypt):
   `app/Services/Organizacion/OrganizacionClienteService.php` (usado por Clientes China y Panel de acceso). Al cambiar el tipo no se renombran roles: solo se mueve al usuario del cliente.
 - Login acepta contraseñas CodeIgniter y bcrypt: `app/Helpers/CodeIgniterEncryption::verifyPassword`. Menús del login: `AuthController` (respuesta `menus`).

@@ -11,6 +11,8 @@ use Tymon\JWTAuth\Facades\JWTAuth;
 use Exception;
 use App\Exceptions\ChinaBillingException;
 use App\Services\CargaConsolidada\CustomersHeadersService;
+use App\Models\Usuario;
+use App\Services\ChinaReception\ChinaCargoService;
 use App\Services\ChinaReception\ChinaReceptionService;
 use App\Support\CargaConsolidada\ClientesVisibility;
 
@@ -24,7 +26,7 @@ class CustomersController extends Controller
     private $tableContenedor = 'carga_consolidada_contenedor';
     private $tablePais = 'pais';
 
-    public function __construct(private readonly ChinaReceptionService $reception)
+    public function __construct(private readonly ChinaReceptionService $reception, private readonly ChinaCargoService $cargo)
     {
     }
 
@@ -65,8 +67,19 @@ class CustomersController extends Controller
             $fechaInicio = $request->input('fecha_inicio', $request->input('start_date'));
             $fechaFin = $request->input('fecha_fin', $request->input('end_date'));
 
-            $baseQuery = $this->baseCustomersQuery($orgIds);
+            // Dentro de un consolidado (abierto o embarcado) se listan solo sus clientes.
+            $idContenedor = (int) $request->input('id_contenedor', 0);
+            $medido = $request->input('medido');
+            $container = $idContenedor > 0 ? $this->cargo->detail($idContenedor, $orgIds) : null;
+
+            $baseQuery = $this->baseCustomersQuery($orgIds, $idContenedor);
             $this->applyCustomersFilters($baseQuery, $search, $idPais, $estadoChina, null, $fechaInicio, $fechaFin);
+            if (in_array($medido, ['si', 'no'], true)) {
+                $baseQuery->whereExists(function ($sub) use ($medido) {
+                    $sub->select(DB::raw(1))->from($this->tableProveedor . ' as PRM')->whereColumn('PRM.id_cotizacion', 'CC.id');
+                    $this->applyMeasured($sub, $medido, 'PRM.');
+                });
+            }
 
             // Pending / Completed se calcula (no es un estado guardado): por eso se pagina sobre los ids ya clasificados.
             $allIds = $baseQuery->orderBy('CC.id', 'desc')->pluck('CC.id')->map(function ($id) {
@@ -83,7 +96,7 @@ class CustomersController extends Controller
             $ids = $cotizacionesPage->items();
 
             // Los totales no dependen de la pestaña ni de los filtros.
-            $headers = $this->buildHeaders($orgIds);
+            $headers = $container ? (new CustomersHeadersService())->buildForContenedor($idContenedor) : $this->buildHeaders($orgIds);
             $paises = $this->buildPaises($orgIds);
 
             if (empty($ids)) {
@@ -101,6 +114,7 @@ class CustomersController extends Controller
                     'headers' => $headers,
                     'paises' => $paises,
                     'tabs' => $tabs,
+                    'container' => $container,
                 ]);
             }
 
@@ -150,6 +164,10 @@ class CustomersController extends Controller
             $estadosProveedor = \App\Support\CargaConsolidada\FiltroEstadoProveedor::valores($estadoChina);
             if ($estadosProveedor !== []) {
                 $proveedoresQuery->whereIn('estados_proveedor', $estadosProveedor);
+            }
+
+            if (in_array($medido, ['si', 'no'], true)) {
+                $this->applyMeasured($proveedoresQuery, $medido);
             }
 
             $proveedores = $proveedoresQuery->get()->groupBy('id_cotizacion');
@@ -224,7 +242,10 @@ class CustomersController extends Controller
                 'headers' => $headers,
                 'paises' => $paises,
                 'tabs' => $tabs,
+                'container' => $container,
             ]);
+        } catch (ChinaBillingException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
         } catch (Exception $e) {
             Log::error('Error al obtener customers: ' . $e->getMessage());
             return response()->json([
@@ -275,7 +296,70 @@ class CustomersController extends Controller
         return $matches->isEmpty() ? $suppliers : $matches->values();
     }
 
-    private function baseCustomersQuery($orgIds)
+    /** Proveedores con algún dato medido en China (`si`) o sin ninguno (`no`). */
+    private function applyMeasured($query, string $medido, string $prefix = ''): void
+    {
+        $sum = implode(' + ', array_map(function ($column) use ($prefix) {
+            return 'COALESCE(' . $prefix . $column . ', 0)';
+        }, ['qty_box_china', 'qty_pallet_china', 'cbm_total_china', 'peso_china']));
+        $query->whereRaw('(' . $sum . ') ' . ($medido === 'si' ? '> 0' : '= 0'));
+    }
+
+    /** GET /carga-consolidada/customers/consolidados/{idContenedor}: datos, BL y documentos del consolidado. */
+    public function consolidado($idContenedor)
+    {
+        return $this->cargoResponse(function (Usuario $user) use ($idContenedor) {
+            return $this->cargo->detail((int) $idContenedor, $user->organizacionesPermitidas());
+        });
+    }
+
+    /** POST /carga-consolidada/customers/consolidados/{idContenedor}/documentos: «Otro documento». */
+    public function agregarDocumento(Request $request, $idContenedor)
+    {
+        $data = $request->validate([
+            'label' => ['required', 'string', 'max:60'],
+            'file' => ['required', 'file', 'extensions:xls,xlsx,xlsm,csv,pdf,doc,docx,jpg,jpeg,png,zip', 'max:51200'],
+        ]);
+
+        return $this->cargoResponse(function (Usuario $user) use ($request, $idContenedor, $data) {
+            $this->soloChina($user);
+
+            return $this->cargo->addDocument((int) $idContenedor, trim($data['label']), $request->file('file'), $user->getIdUsuario(), $user->organizacionesPermitidas());
+        });
+    }
+
+    /** DELETE /carga-consolidada/customers/consolidados/{idContenedor}/documentos/{idDocumento} */
+    public function eliminarDocumento($idContenedor, $idDocumento)
+    {
+        return $this->cargoResponse(function (Usuario $user) use ($idContenedor, $idDocumento) {
+            $this->soloChina($user);
+            $this->cargo->removeDocument((int) $idContenedor, (int) $idDocumento, $user->organizacionesPermitidas());
+
+            return $this->cargo->detail((int) $idContenedor, $user->organizacionesPermitidas());
+        });
+    }
+
+    private function soloChina(Usuario $user): void
+    {
+        if (!Usuario::esRolAlmacenChina($user->getNombreGrupo())) {
+            throw new ChinaBillingException('No tienes permiso para gestionar los documentos de China.', 403);
+        }
+    }
+
+    private function cargoResponse(callable $action)
+    {
+        try {
+            return response()->json(['success' => true, 'data' => $action(JWTAuth::parseToken()->authenticate())]);
+        } catch (ChinaBillingException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
+        } catch (Exception $e) {
+            Log::error('Error en el consolidado de China: ' . $e->getMessage());
+
+            return response()->json(['success' => false, 'message' => 'No se pudo completar la operación.'], 500);
+        }
+    }
+
+    private function baseCustomersQuery($orgIds, int $idContenedor = 0)
     {
         $query = DB::table($this->tableCotizacion . ' as CC')
             ->join($this->tableContenedor . ' as CONT', 'CONT.id', '=', 'CC.id_contenedor')
@@ -293,6 +377,9 @@ class CustomersController extends Controller
             });
 
         ClientesVisibility::applyConfirmadoParaBd($query, 'CC');
+        if ($idContenedor > 0) {
+            return $query->where('CC.id_contenedor', $idContenedor);
+        }
         ClientesVisibility::excludeGraduadosDeCustomers(
             $query,
             'CC',

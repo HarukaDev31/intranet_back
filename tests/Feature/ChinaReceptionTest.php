@@ -5,14 +5,17 @@ namespace Tests\Feature;
 use App\Http\Controllers\CargaConsolidada\CotizacionProveedorController;
 use App\Http\Controllers\CargaConsolidada\CustomersController;
 use App\Models\Usuario;
+use App\Services\CargaConsolidada\CustomersHeadersService;
 use App\Services\ChinaReception\ChinaReceptionRules;
 use App\Services\ChinaReception\ChinaReceptionService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
@@ -75,7 +78,8 @@ class ChinaReceptionTest extends TestCase
         $response = $this->save(['id' => 10, 'recepcion' => json_encode(['qty_box' => 20, 'box_cbm' => 1.5, 'box_kg' => 100, 'qty_pallet' => 1, 'pallets' => [$pallet]])]);
 
         $this->assertTrue($response['success'], json_encode($response) ?: '');
-        $row = DB::table(self::SUPPLIERS)->find(10);
+        $row = DB::table(self::SUPPLIERS)->where('id', 10)->first();
+        $this->assertNotNull($row);
         $this->assertEquals([20, 1, 3.3, 400, 'R'], [$row->qty_box_china, $row->qty_pallet_china, $row->cbm_total_china, $row->peso_china, $row->estados_proveedor]);
 
         $panel = app(CustomersController::class)->recepcion(1)->getData(true)['data'];
@@ -103,6 +107,47 @@ class ChinaReceptionTest extends TestCase
         $this->assertSame(404, app(CustomersController::class)->recepcion(1)->getStatusCode());
     }
 
+    public function test_el_detalle_de_un_consolidado_embarcado_trae_sus_clientes_bl_y_totales(): void
+    {
+        $this->customer(1, 'JEAN PIERRE', [10 => 'ZARA', 11 => 'LILY']);
+        DB::table('carga_consolidada_contenedor')->insert(['id' => 2, 'carga' => '24', 'id_pais' => 1, 'organizacion_id' => 1, 'empresa' => 0, 'estado_china' => 'COMPLETADO', 'f_inicio' => '2026-10-01']);
+        $this->customer(2, 'CARLA', [12 => 'ALEN'], 2);
+        DB::table(self::SUPPLIERS)->where('id', 10)->update(['cbm_total' => 2, 'cbm_total_china' => 1.5]);
+        DB::table(self::SUPPLIERS)->where('id', 11)->update(['cbm_total' => 1, 'cbm_imo' => 0.5]);
+        DB::table('china_container_stages')->insert(['container_id' => 2, 'bl_consignee' => 'ACME', 'bl_description' => "A | 1111\nB | 2222\nC | 3333", 'bl_official_path' => 'x/bl.pdf', 'bl_official_name' => 'BL.pdf']);
+
+        $this->assertSame(['JEAN PIERRE'], array_column($this->list()['data'], 'nombre'));
+        $shipped = $this->list(['id_contenedor' => 2]);
+        $this->assertSame(['CARLA'], array_column($shipped['data'], 'nombre'));
+        $this->assertSame(['#24-2026', true, true], [$shipped['container']['label'], $shipped['container']['closed'], $shipped['container']['bl']['ready']]);
+        $this->assertSame([null, null, null, 'BL.pdf'], array_map(fn (array $doc) => $doc['file']['name'] ?? null, $shipped['container']['documents']));
+
+        $open = $this->list(['id_contenedor' => 1]);
+        $this->assertSame(['3.500', '1.500'], [$open['headers']['cbm_pais']['value'], $open['headers']['cbm_warehouse']['value']]);
+        $this->assertEquals(['peru' => 3.5, 'china' => 1.5], (new CustomersHeadersService())->cbmPorContenedor([1])[1]);
+        $this->assertSame([10], array_column($this->list(['id_contenedor' => 1, 'medido' => 'si'])['data'][0]['proveedores'], 'id'));
+        $this->assertSame([11], array_column($this->list(['id_contenedor' => 1, 'medido' => 'no'])['data'][0]['proveedores'], 'id'));
+    }
+
+    public function test_otro_documento_se_agrega_y_se_elimina_solo_desde_china(): void
+    {
+        Storage::fake('public');
+        config(['object_storage.upload_disk' => 'public']);
+        $controller = app(CustomersController::class);
+        $file = UploadedFile::fake()->create('lista.pdf', 12);
+        $request = Request::create('/', 'POST', ['label' => 'Certificado'], [], ['file' => $file]);
+        $added = $controller->agregarDocumento($request, 1)->getData(true);
+
+        $this->assertTrue($added['success'], json_encode($added) ?: '');
+        $this->assertSame(['other', 'Certificado', 'lista.pdf'], [$added['data']['documents'][4]['key'], $added['data']['documents'][4]['label'], $added['data']['documents'][4]['file']['name']]);
+
+        $id = $added['data']['documents'][4]['id'];
+        $this->actingAsRole(Usuario::ROL_COORDINACION);
+        $this->assertSame(403, app(CustomersController::class)->eliminarDocumento(1, $id)->getStatusCode());
+        $this->actingAsRole(Usuario::ROL_ENCARGADO_CHINA);
+        $this->assertCount(4, app(CustomersController::class)->eliminarDocumento(1, $id)->getData(true)['data']['documents']);
+    }
+
     /**
      * @param  array<string, mixed>  $query
      * @return array<string, mixed>
@@ -125,11 +170,11 @@ class ChinaReceptionTest extends TestCase
     }
 
     /** @param array<int, string> $suppliers */
-    private function customer(int $id, string $name, array $suppliers): void
+    private function customer(int $id, string $name, array $suppliers, int $container = 1): void
     {
-        DB::table('contenedor_consolidado_cotizacion')->insert(['id' => $id, 'id_contenedor' => 1, 'nombre' => $name, 'telefono' => '519'.$id, 'estado_cotizador' => 'CONFIRMADO']);
+        DB::table('contenedor_consolidado_cotizacion')->insert(['id' => $id, 'id_contenedor' => $container, 'nombre' => $name, 'telefono' => '519'.$id, 'estado_cotizador' => 'CONFIRMADO']);
         foreach ($suppliers as $supplierId => $supplier) {
-            DB::table(self::SUPPLIERS)->insert(['id' => $supplierId, 'id_cotizacion' => $id, 'id_contenedor' => 1, 'supplier' => $supplier, 'code_supplier' => 'PE-'.$supplierId, 'estados_proveedor' => 'WAIT']);
+            DB::table(self::SUPPLIERS)->insert(['id' => $supplierId, 'id_cotizacion' => $id, 'id_contenedor' => $container, 'supplier' => $supplier, 'code_supplier' => 'PE-'.$supplierId, 'estados_proveedor' => 'WAIT']);
         }
     }
 
@@ -167,10 +212,13 @@ class ChinaReceptionTest extends TestCase
         };
         $make('organizacion', ['No_Organizacion', 'Nu_Estado'], 'ID_Organizacion');
         $make('pais', ['No_Pais'], 'ID_Pais');
+        $make('china_container_stages', ['container_id', 'bl_consignee', 'bl_description', 'bl_draft_path', 'bl_draft_name', 'bl_official_path', 'bl_official_name']);
+        $make('china_container_documents', ['container_id', 'kind', 'label', 'name', 'path', 'size', 'uploaded_by', 'created_at', 'updated_at']);
+        $make('pais_flags', ['id_pais', 'iso2']);
         $make('grupo', ['No_Grupo'], 'ID_Grupo');
         $make('grupo_usuario', ['ID_Grupo', 'ID_Usuario']);
         $make('usuario', ['No_Nombres_Apellidos'], 'ID_Usuario');
-        $make('carga_consolidada_contenedor', ['carga', 'id_pais', 'organizacion_id', 'empresa', 'estado', 'estado_china', 'f_inicio', 'lista_embarque_url', 'deleted_at', 'updated_at']);
+        $make('carga_consolidada_contenedor', ['carga', 'id_pais', 'organizacion_id', 'empresa', 'estado', 'estado_china', 'f_inicio', 'parte', 'lista_embarque_url', 'lista_embarque_real_url', 'deleted_at', 'updated_at']);
         $make('contenedor_consolidado_cotizacion', ['uuid', 'id_contenedor', 'id_cliente_importacion', 'nombre', 'telefono', 'documento', 'estado_cotizador', 'estado_resumen', 'volumen', 'volumen_china', 'organizacion_id', 'deleted_at', 'updated_at']);
         $make('contenedor_consolidado_almacen_documentacion', ['id_proveedor', 'id_cotizacion', 'file_name', 'file_path', 'file_size']);
         $make('contenedor_consolidado_almacen_inspection', ['id_proveedor', 'id_cotizacion', 'file_name', 'file_path', 'file_size', 'send_status']);
