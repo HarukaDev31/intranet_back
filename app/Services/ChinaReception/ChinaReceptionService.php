@@ -6,11 +6,13 @@ use App\Exceptions\ChinaBillingException;
 use App\Models\CargaConsolidada\AlmacenDocumentacion;
 use App\Models\CargaConsolidada\AlmacenInspection;
 use App\Models\CargaConsolidada\Contenedor;
+use App\Models\CargaConsolidada\Cotizacion;
 use App\Models\CargaConsolidada\CotizacionProveedor;
 use App\Models\ChinaReception\ChinaSupplierPallet;
 use App\Models\ChinaReception\ChinaSupplierReception;
 use App\Models\Organizacion;
 use App\Services\Integration\RecepcionBodegaService;
+use App\Services\CargaConsolidada\RotuladoPdfService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -24,7 +26,7 @@ class ChinaReceptionService
     /** Proveedores por consulta, para no armar un IN enorme. */
     private const CHUNK = 500;
 
-    public function __construct(private readonly RecepcionBodegaService $files)
+    public function __construct(private readonly RecepcionBodegaService $files, private readonly RotuladoPdfService $rotulado)
     {
     }
 
@@ -61,6 +63,30 @@ class ChinaReceptionService
     public static function customerComplete(array $suppliers): bool
     {
         return $suppliers !== [] && array_filter($suppliers) === [];
+    }
+
+    /**
+     * Shipping mark = rotulado general del proveedor en PDF, el mismo que recibe el cliente. Solo se genera: no avisa ni marca envío.
+     *
+     * @param  array<int, int>  $organizationIds
+     * @return array{name: string, content: string}
+     */
+    public function shippingMark(int $supplierId, array $organizationIds): array
+    {
+        $supplier = CotizacionProveedor::query()->find($supplierId);
+        $quote = $supplier ? Cotizacion::query()->find($supplier->id_cotizacion) : null;
+        $container = $quote ? Contenedor::query()->whereIn('organizacion_id', $organizationIds)->find($quote->id_contenedor) : null;
+        if (! $supplier || ! $quote || ! $container) {
+            throw new ChinaBillingException('Proveedor no encontrado.', 404);
+        }
+
+        $code = (string) $supplier->code_supplier;
+        $html = $this->rotulado->buildHtmlForCotizacion((string) $quote->nombre, $code, (string) $container->carga, $quote);
+
+        return [
+            'name' => 'Shipping-mark-'.(preg_replace('/[^A-Za-z0-9_-]+/', '_', $code) ?: $supplierId).'.pdf',
+            'content' => $this->rotulado->renderPdf($html),
+        ];
     }
 
     /**

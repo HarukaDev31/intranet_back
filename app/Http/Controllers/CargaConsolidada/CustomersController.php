@@ -342,7 +342,28 @@ class CustomersController extends Controller
     private function soloChina(Usuario $user): void
     {
         if (!Usuario::esRolAlmacenChina($user->getNombreGrupo())) {
-            throw new ChinaBillingException('No tienes permiso para gestionar los documentos de China.', 403);
+            throw new ChinaBillingException('No tienes permiso para los documentos de China.', 403);
+        }
+    }
+
+    /** GET /carga-consolidada/customers/proveedores/{idProveedor}/shipping-mark: rotulado del proveedor en PDF. */
+    public function shippingMark($idProveedor)
+    {
+        try {
+            $user = JWTAuth::parseToken()->authenticate();
+            $this->soloChina($user);
+            $file = $this->reception->shippingMark((int) $idProveedor, $user->organizacionesPermitidas());
+
+            return response($file['content'], 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="' . $file['name'] . '"',
+            ]);
+        } catch (ChinaBillingException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
+        } catch (\Throwable $e) {
+            Log::error('Error al generar el Shipping mark: ' . $e->getMessage());
+
+            return response()->json(['success' => false, 'message' => 'No se pudo generar el Shipping mark.'], 500);
         }
     }
 
