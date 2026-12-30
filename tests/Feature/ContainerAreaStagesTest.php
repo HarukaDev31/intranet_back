@@ -71,6 +71,36 @@ class ContainerAreaStagesTest extends TestCase
         $this->assertFails(fn () => app(ContainerAreaAuthorization::class)->requireArea(self::SALES, 'importaciones'), 'Solo Importaciones');
     }
 
+    public function test_la_correccion_de_capacidad_solo_toca_abiertos_con_el_valor_anterior(): void
+    {
+        Schema::dropIfExists('carga_consolidada_contenedor');
+        Schema::create('carga_consolidada_contenedor', function (Blueprint $table) {
+            $table->id();
+            $table->string('estado_china')->nullable();
+            $table->string('tipo_contenedor')->nullable();
+            $table->decimal('cubicaje_maximo', 8, 2)->nullable();
+        });
+        DB::table('carga_consolidada_contenedor')->insert([
+            ['id' => 1, 'estado_china' => 'PENDIENTE', 'tipo_contenedor' => '40 ST', 'cubicaje_maximo' => 67],
+            ['id' => 2, 'estado_china' => 'RECIBIENDO', 'tipo_contenedor' => '20 GP', 'cubicaje_maximo' => 28],
+            ['id' => 3, 'estado_china' => 'COMPLETADO', 'tipo_contenedor' => '40 ST', 'cubicaje_maximo' => 67],
+            ['id' => 4, 'estado_china' => 'PENDIENTE', 'tipo_contenedor' => '40 HQ', 'cubicaje_maximo' => 67],
+            ['id' => 5, 'estado_china' => 'PENDIENTE', 'tipo_contenedor' => '40 ST', 'cubicaje_maximo' => 60],
+            ['id' => 6, 'estado_china' => 'PENDIENTE', 'tipo_contenedor' => null, 'cubicaje_maximo' => null],
+        ]);
+
+        $migration = require database_path('migrations/2026_12_29_230000_update_cubicaje_maximo_open_containers.php');
+        ob_start();
+        $migration->up();
+        $migration->up();
+        ob_end_clean();
+
+        $this->assertEquals(
+            [1 => 57, 2 => 27, 3 => 67, 4 => 67, 5 => 60, 6 => null],
+            DB::table('carga_consolidada_contenedor')->pluck('cubicaje_maximo', 'id')->all(),
+        );
+    }
+
     public function test_capacidades_y_porcentaje_usan_el_cbm_vendido(): void
     {
         $id = $this->container();
