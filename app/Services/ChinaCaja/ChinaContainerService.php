@@ -8,6 +8,7 @@ use App\Models\ChinaCaja\ChinaContainerStage;
 use App\Models\ChinaCaja\ChinaFreightPayment;
 use App\Models\ChinaCaja\ChinaFreightPaymentItem;
 use App\Models\ChinaCaja\ChinaShippingOption;
+use App\Services\CargaConsolidada\CargaConsolidadaCacheService;
 use App\Services\CargaConsolidada\ContenedorCubicaje;
 use App\Services\ChinaBilling\ChinaBillingCalculator;
 use App\Services\ChinaBilling\ChinaBillingReader;
@@ -155,6 +156,8 @@ class ChinaContainerService
         $this->memo = [];
         $updated = $this->find($containerId, $actor['organization_ids']);
         $this->sincronizarCerrado($containerId, $updated);
+        // El detalle del consolidado (BL y documentos) se lee desde Carga Consolidada, que tiene caché propia.
+        app(CargaConsolidadaCacheService::class)->invalidateModule();
 
         return $updated;
     }
