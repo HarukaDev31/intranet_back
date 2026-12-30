@@ -9,6 +9,7 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\DeliveryAgency;
 use App\Models\CargaConsolidada\ConsolidadoDeliveryFormProvince;
 use App\Models\CargaConsolidada\ConsolidadoDeliveryFormLima;
+use App\Services\Clientes\CotizacionDelCliente;
 use App\Traits\WhatsappTrait;
 use App\Support\WhatsApp\CoordinacionWhatsappPayload;
 use App\Jobs\SendDeliveryConfirmationWhatsAppLimaJob;
@@ -80,6 +81,12 @@ class DeliveryController extends Controller
                 })
                 ->get();
 
+            // Solo las cotizaciones del cliente autenticado: nunca las de otros importadores del consolidado.
+            $user = $this->usuarioPortal();
+            $cotizacionesModels = $cotizacionesModels
+                ->filter(fn (Cotizacion $cotizacion) => CotizacionDelCliente::pertenece($cotizacion, $user))
+                ->values();
+
             $contenedor = Contenedor::find($idConsolidado);
             if (!$contenedor) {
                 return response()->json(['error' => 'Carga no encontrada'], 404);
@@ -91,6 +98,7 @@ class DeliveryController extends Controller
             $filasProveedor = DB::table('contenedor_consolidado_cotizacion_proveedores as CP')
                 ->join('contenedor_consolidado_cotizacion as CC', 'CC.id', '=', 'CP.id_cotizacion')
                 ->where('CC.id_contenedor', $idConsolidado)
+                ->whereIn('CC.id', $cotizacionesModels->pluck('id'))
                 ->whereNull('CC.deleted_at')
                 ->whereNotNull('CC.estado_cliente')
                 ->whereNull('CC.id_cliente_importacion')
@@ -293,7 +301,7 @@ class DeliveryController extends Controller
             // Buscar la cotización por UUID
             $cotizacion = Cotizacion::where('uuid', $cotizacionUuid)->first();
 
-            if (!$cotizacion) {
+            if (!$cotizacion || !CotizacionDelCliente::pertenece($cotizacion, $this->usuarioPortal())) {
                 return response()->json([
                     'message' => 'Cotización no encontrada',
                     'success' => false
@@ -428,7 +436,7 @@ class DeliveryController extends Controller
         try {
             $idUser = JWTAuth::user()->id;
             $cotizacion = Cotizacion::where('uuid', $request->importador)->first();
-            if (!$cotizacion) {
+            if (!$cotizacion || !CotizacionDelCliente::pertenece($cotizacion, $this->usuarioPortal())) {
                 return response()->json(['message' => 'Cotizacion no encontrada', 'success' => false], 404);
             }
             $otherDeliveryForm = ConsolidadoDeliveryFormProvince::where('id_cotizacion', $cotizacion->id)->first();
@@ -554,7 +562,7 @@ class DeliveryController extends Controller
         try {
             // Validar que la cotización existe
             $cotizacion = Cotizacion::where('uuid', $request->importador)->first();
-            if (!$cotizacion) {
+            if (!$cotizacion || !CotizacionDelCliente::pertenece($cotizacion, $this->usuarioPortal())) {
                 return response()->json([
                     'message' => 'Cotización no encontrada',
                     'success' => false
@@ -712,6 +720,14 @@ class DeliveryController extends Controller
                 'error' => $e->getMessage()
             ], 500);
         }
+    }
+
+    private function usuarioPortal(): User
+    {
+        /** @var User $user */
+        $user = JWTAuth::user();
+
+        return $user;
     }
 
     /**

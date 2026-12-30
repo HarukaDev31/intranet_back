@@ -13,6 +13,7 @@ use App\Models\Distrito;
 use App\Jobs\SendComprobanteFormNotificationJob;
 use App\Helpers\UserLookupHelper;
 use App\Helpers\ComprobanteFormResolverHelper;
+use App\Services\Clientes\CotizacionDelCliente;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use Illuminate\Support\Facades\Log;
 
@@ -25,6 +26,7 @@ class ComprobanteFormController extends Controller
     public function getClientes($idContenedor)
     {
         try {
+            /** @var User $user */
             $user = JWTAuth::parseToken()->authenticate();
             $userId = (int) $user->id;
 
@@ -33,10 +35,13 @@ class ComprobanteFormController extends Controller
                 return response()->json(['success' => false, 'message' => 'Carga no encontrada'], 404);
             }
 
+            // Solo las cotizaciones del cliente autenticado: nunca las de otros importadores del consolidado.
             $cotizacionIds = Cotizacion::where('id_contenedor', $idContenedor)
                 ->whereNull('id_cliente_importacion')
                 ->where('estado_cotizador', 'CONFIRMADO')
                 ->whereNotNull('estado_cliente')
+                ->get()
+                ->filter(fn (Cotizacion $cotizacion) => CotizacionDelCliente::pertenece($cotizacion, $user))
                 ->pluck('id');
 
             $formsByCotizacion = ComprobanteForm::where('id_contenedor', (int) $idContenedor)
@@ -168,6 +173,7 @@ class ComprobanteFormController extends Controller
     public function store(Request $request, $idContenedor)
     {
         try {
+            /** @var User $user */
             $user = JWTAuth::parseToken()->authenticate();
 
             if ($request->input('tipo_comprobante') === 'FACTURA' && $request->has('ruc')) {
@@ -244,7 +250,7 @@ class ComprobanteFormController extends Controller
             ]);
 
             $cotizacion = Cotizacion::where('uuid', $validated['importador'])->first();
-            if (!$cotizacion) {
+            if (!$cotizacion || !CotizacionDelCliente::pertenece($cotizacion, $user)) {
                 return response()->json(['success' => false, 'message' => 'Importador no encontrado'], 404);
             }
 
