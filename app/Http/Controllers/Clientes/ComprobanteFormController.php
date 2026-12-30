@@ -13,6 +13,7 @@ use App\Models\Distrito;
 use App\Jobs\SendComprobanteFormNotificationJob;
 use App\Helpers\UserLookupHelper;
 use App\Helpers\ComprobanteFormResolverHelper;
+use App\Services\Clientes\EnlaceFormulario;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use Illuminate\Support\Facades\Log;
 
@@ -20,23 +21,30 @@ class ComprobanteFormController extends Controller
 {
     /**
      * Devuelve las cotizaciones confirmadas del contenedor para el select de importadores.
-     * GET /clientes/comprobante-form/{idContenedor}
+     * GET /clientes/comprobante-form/{referencia} (uuid de la cotización o, en enlaces antiguos, id del contenedor)
      */
-    public function getClientes($idContenedor)
+    public function getClientes($referencia)
     {
         try {
+            /** @var User $user */
             $user = JWTAuth::parseToken()->authenticate();
             $userId = (int) $user->id;
 
-            $contenedor = Contenedor::find($idContenedor);
-            if (!$contenedor) {
+            $enlace = EnlaceFormulario::resolver((string) $referencia);
+            $contenedor = $enlace ? Contenedor::find($enlace->idContenedor) : null;
+            if (!$enlace || !$contenedor) {
                 return response()->json(['success' => false, 'message' => 'Carga no encontrada'], 404);
             }
 
+            $idContenedor = $enlace->idContenedor;
+
+            // Solo la cotización del enlace o, en los enlaces antiguos, las de la propia cuenta.
             $cotizacionIds = Cotizacion::where('id_contenedor', $idContenedor)
                 ->whereNull('id_cliente_importacion')
                 ->where('estado_cotizador', 'CONFIRMADO')
                 ->whereNotNull('estado_cliente')
+                ->get()
+                ->filter(fn (Cotizacion $cotizacion) => $enlace->permite($cotizacion, $user))
                 ->pluck('id');
 
             $formsByCotizacion = ComprobanteForm::where('id_contenedor', (int) $idContenedor)
@@ -163,11 +171,12 @@ class ComprobanteFormController extends Controller
 
     /**
      * Guarda el formulario de comprobante enviado por el cliente.
-     * POST /clientes/comprobante-form/{idContenedor}
+     * POST /clientes/comprobante-form/{referencia} (uuid de la cotización o, en enlaces antiguos, id del contenedor)
      */
-    public function store(Request $request, $idContenedor)
+    public function store(Request $request, $referencia)
     {
         try {
+            /** @var User $user */
             $user = JWTAuth::parseToken()->authenticate();
 
             if ($request->input('tipo_comprobante') === 'FACTURA' && $request->has('ruc')) {
@@ -243,12 +252,14 @@ class ComprobanteFormController extends Controller
                 'dni_carnet.regex'             => 'DNI: 8 dígitos. Carné extranjería: entre 9 y 20 caracteres (letras, números o guión).',
             ]);
 
+            $enlace = EnlaceFormulario::resolver((string) $referencia);
             $cotizacion = Cotizacion::where('uuid', $validated['importador'])->first();
-            if (!$cotizacion) {
+            if (!$enlace || !$cotizacion || !$enlace->permite($cotizacion, $user)) {
                 return response()->json(['success' => false, 'message' => 'Importador no encontrado'], 404);
             }
 
-            if ((int) $cotizacion->id_contenedor !== (int) $idContenedor) {
+            $idContenedor = $enlace->idContenedor;
+            if ((int) $cotizacion->id_contenedor !== $idContenedor) {
                 return response()->json(['success' => false, 'message' => 'La cotización no pertenece a esta carga'], 422);
             }
 

@@ -25,6 +25,7 @@ use App\Jobs\SendDeliveryFormBulkJob;
 use App\Helpers\UsuarioDatosFacturacionHelper;
 use App\Services\Delivery\DeliveryFormLinkCoordinationNotifier;
 use App\Support\WhatsApp\CoordinacionWhatsappPayload;
+use App\Services\Clientes\EnlaceFormulario;
 use App\Support\Organizacion\OrganizacionPortalUrls;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -151,15 +152,15 @@ class EntregaController extends Controller
 
     /**
      * URL pública del formulario de entrega en app clientes.
-     * Con destino: ?destino=lima|provincia; sin tipo definido: solo /formulario-entrega/{idContenedor}
+     * Con destino: ?destino=lima|provincia; sin tipo definido: solo /formulario-entrega/{uuid de la cotización}
      */
-    private function buildFormularioEntregaUrl(int $idContenedor, ?int $typeForm): string
+    private function buildFormularioEntregaUrl(int $idContenedor, mixed $uuid, ?int $typeForm): string
     {
         $contenedor = Contenedor::query()->whereKey($idContenedor)->first();
 
         return OrganizacionPortalUrls::formularioEntrega(
             OrganizacionPortalUrls::orgIdFromParent($contenedor),
-            $idContenedor,
+            EnlaceFormulario::referencia($uuid, $idContenedor),
             $typeForm
         );
     }
@@ -273,8 +274,12 @@ class EntregaController extends Controller
             ]
         ]);
     }
-    public function getHorariosDisponiblesClientes(Request $request, $idContenedor)
+    public function getHorariosDisponiblesClientes(Request $request, $referencia)
     {
+        // El portal manda la misma referencia del enlace: uuid de la cotización o id del contenedor.
+        $enlace = EnlaceFormulario::resolver((string) $referencia);
+        $idContenedor = $enlace ? $enlace->idContenedor : 0;
+
         // Validar existencia de contenedor
         $contenedor = DB::table('carga_consolidada_contenedor')
             ->select('id', 'carga')
@@ -3508,6 +3513,7 @@ Muchas gracias por confiar en Pro Business. Si tiene una próxima importación, 
                 })
                 ->select([
                     'C.id',
+                    'C.uuid',
                     'C.id_contenedor',
                     'C.telefono',
                     'C.nombre as nombre_cliente',
@@ -3543,12 +3549,13 @@ Muchas gracias por confiar en Pro Business. Si tiene una próxima importación, 
                 ? trim((string) $cotizacion->nombre_cliente)
                 : 'cliente';
             $cargaStr = (string) $contenedor->carga;
-            $linkForm = $this->buildFormularioEntregaUrl((int) $idContenedor, $typeForm);
+            $linkForm = $this->buildFormularioEntregaUrl((int) $idContenedor, $cotizacion->uuid, $typeForm);
             [$messagePrincipal, $messageSecundario] = $this->buildDeliveryFormsMessages(
                 $cargaStr,
                 $nombreCliente,
                 $typeForm,
-                (int) $idContenedor
+                (int) $idContenedor,
+                $cotizacion->uuid
             );
 
             // Misma lógica Meta que SendDeliveryFormBulkJob: link + reglas (no pb_entrega_recordatorio_v1).
@@ -3688,11 +3695,11 @@ Muchas gracias por confiar en Pro Business. Si tiene una próxima importación, 
      *
      * @return array{0: string, 1: string}
      */
-    private function buildDeliveryFormsMessages(string $carga, string $nombreCliente, ?int $typeForm, int $idContenedor): array
+    private function buildDeliveryFormsMessages(string $carga, string $nombreCliente, ?int $typeForm, int $idContenedor, mixed $uuid): array
     {
         $isLima = ($typeForm === 1);
         $isProvincia = ($typeForm === 0);
-        $forms = $this->buildFormularioEntregaUrl($idContenedor, $typeForm);
+        $forms = $this->buildFormularioEntregaUrl($idContenedor, $uuid, $typeForm);
         $destinoCliente = $isLima ? 'Lima' : ($isProvincia ? 'Provincia' : '');
         $nombreCliente = trim($nombreCliente) !== '' ? trim($nombreCliente) : 'cliente';
         $lineaDestino = $destinoCliente !== '' ? "Cliente: {$destinoCliente}\n\n" : '';

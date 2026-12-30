@@ -229,13 +229,13 @@ class OrganizacionPortalUrls
 
     /**
      * @param  mixed  $organizacionId
-     * @param  mixed  $idContenedor
+     * @param  string  $referencia  uuid de la cotización (EnlaceFormulario::referencia)
      * @param  mixed  $typeForm  1 lima, 0 provincia, null sin query
      * @return string
      */
-    public static function formularioEntrega($organizacionId, $idContenedor, $typeForm = null)
+    public static function formularioEntrega($organizacionId, string $referencia, $typeForm = null)
     {
-        $base = self::urlClientes($organizacionId) . '/formulario-entrega/' . (int) $idContenedor;
+        $base = self::urlClientes($organizacionId) . '/formulario-entrega/' . $referencia;
         if ($typeForm === 1 || $typeForm === '1') {
             return $base . '?destino=lima';
         }
@@ -248,12 +248,12 @@ class OrganizacionPortalUrls
 
     /**
      * @param  mixed  $organizacionId
-     * @param  mixed  $idContenedor
+     * @param  string  $referencia  uuid de la cotización (EnlaceFormulario::referencia)
      * @return string
      */
-    public static function formularioComprobante($organizacionId, $idContenedor)
+    public static function formularioComprobante($organizacionId, string $referencia)
     {
-        return self::urlClientes($organizacionId) . '/formulario-comprobante/' . (int) $idContenedor;
+        return self::urlClientes($organizacionId) . '/formulario-comprobante/' . $referencia;
     }
 
     /**

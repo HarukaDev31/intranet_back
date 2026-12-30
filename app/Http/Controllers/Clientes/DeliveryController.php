@@ -9,6 +9,7 @@ use App\Models\CargaConsolidada\Contenedor;
 use App\Models\DeliveryAgency;
 use App\Models\CargaConsolidada\ConsolidadoDeliveryFormProvince;
 use App\Models\CargaConsolidada\ConsolidadoDeliveryFormLima;
+use App\Services\Clientes\EnlaceFormulario;
 use App\Traits\WhatsappTrait;
 use App\Support\WhatsApp\CoordinacionWhatsappPayload;
 use App\Jobs\SendDeliveryConfirmationWhatsAppLimaJob;
@@ -56,9 +57,15 @@ class DeliveryController extends Controller
      *     @OA\Response(response=404, description="Carga no encontrada")
      * )
      */
-    public function getClientesConsolidado($idConsolidado)
+    public function getClientesConsolidado($referencia)
     {
         try {
+            $enlace = EnlaceFormulario::resolver((string) $referencia);
+            if (!$enlace) {
+                return response()->json(['error' => 'Carga no encontrada'], 404);
+            }
+            $idConsolidado = $enlace->idContenedor;
+
             // Obtener cotizaciones que:
             // 1. No tienen formulario registrado, O
             // 2. Tienen formulario de Lima pero sin horario asignado (id_range_date es null)
@@ -80,6 +87,12 @@ class DeliveryController extends Controller
                 })
                 ->get();
 
+            // Solo la cotización del enlace o, en los enlaces antiguos, las de la propia cuenta.
+            $user = $this->usuarioPortal();
+            $cotizacionesModels = $cotizacionesModels
+                ->filter(fn (Cotizacion $cotizacion) => $enlace->permite($cotizacion, $user))
+                ->values();
+
             $contenedor = Contenedor::find($idConsolidado);
             if (!$contenedor) {
                 return response()->json(['error' => 'Carga no encontrada'], 404);
@@ -91,6 +104,7 @@ class DeliveryController extends Controller
             $filasProveedor = DB::table('contenedor_consolidado_cotizacion_proveedores as CP')
                 ->join('contenedor_consolidado_cotizacion as CC', 'CC.id', '=', 'CP.id_cotizacion')
                 ->where('CC.id_contenedor', $idConsolidado)
+                ->whereIn('CC.id', $cotizacionesModels->pluck('id'))
                 ->whereNull('CC.deleted_at')
                 ->whereNotNull('CC.estado_cliente')
                 ->whereNull('CC.id_cliente_importacion')
@@ -712,6 +726,14 @@ class DeliveryController extends Controller
                 'error' => $e->getMessage()
             ], 500);
         }
+    }
+
+    private function usuarioPortal(): User
+    {
+        /** @var User $user */
+        $user = JWTAuth::user();
+
+        return $user;
     }
 
     /**
