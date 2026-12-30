@@ -24,11 +24,14 @@ class ChinaBillingOperationScopeTest extends TestCase
         $this->assertSame([6], $ids);
     }
 
-    public function test_almacen_de_carga_no_hereda_la_vista_de_todas()
+    public function test_almacen_china_no_ve_operaciones_ni_de_su_organizacion()
     {
-        $ids = $this->auth()->organizationIdsForOperations($this->user(Usuario::ROL_ALMACEN_CHINA, 1), [1, 6, 7]);
-
-        $this->assertSame([1], $ids);
+        try {
+            $this->auth()->organizationIdsForOperations($this->user(Usuario::ROL_ALMACEN_CHINA, 1), [1, 6, 7]);
+            $this->fail('Almacén China no debe ver operaciones.');
+        } catch (ChinaBillingException $e) {
+            $this->assertSame('No tienes permiso para ver operaciones.', $e->getMessage());
+        }
     }
 
     public function test_sin_organizacion_no_ve_operaciones()
