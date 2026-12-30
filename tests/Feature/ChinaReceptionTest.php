@@ -72,6 +72,21 @@ class ChinaReceptionTest extends TestCase
         $this->assertCount(2, $this->list(['search' => 'jean'])['data'][0]['proveedores']);
     }
 
+    public function test_filtra_por_carga_y_mantiene_el_orden_de_los_proveedores(): void
+    {
+        DB::table('carga_consolidada_contenedor')->insert(['id' => 2, 'carga' => '24', 'id_pais' => 1, 'organizacion_id' => 1, 'empresa' => 0, 'estado_china' => 'RECIBIENDO', 'f_inicio' => '2026-12-01']);
+        $this->customer(1, 'JEAN PIERRE', [12 => 'ZARA', 10 => 'LILY', 11 => 'ALEN']);
+        $this->customer(2, 'CARLA', [20 => 'WILLIAM'], 2);
+
+        $all = $this->list();
+        $this->assertSame(['#24-2026', '#23-2026'], array_column($all['cargas'], 'label'));
+        $found = $this->list(['id_carga' => 1]);
+        $this->assertSame([1], array_column($found['data'], 'id'));
+        $this->assertSame([10, 11, 12], array_column($found['data'][0]['proveedores'], 'id'));
+        $this->assertSame(['pending' => 1, 'completed' => 0], $found['tabs']);
+        $this->assertCount(2, $found['cargas']);
+    }
+
     public function test_guardar_el_panel_actualiza_totales_detalle_y_estado_como_siempre(): void
     {
         $this->customer(1, 'JEAN PIERRE', [10 => 'ZARA']);

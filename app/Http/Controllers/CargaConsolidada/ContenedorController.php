@@ -1905,7 +1905,7 @@ Le estaré informando cualquier avance 🫡.";
 
             $file = $request->file('file');
 
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'txt'];
+            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'zip'];
             $fileExtension = strtolower($file->getClientOriginalExtension());
 
             if (!in_array($fileExtension, $allowedExtensions)) {
@@ -1984,7 +1984,7 @@ Le estaré informando cualquier avance 🫡.";
             }
 
             $file = $request->file('file');
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'txt'];
+            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'zip'];
             $fileExtension = strtolower($file->getClientOriginalExtension());
 
             if (!in_array($fileExtension, $allowedExtensions)) {
