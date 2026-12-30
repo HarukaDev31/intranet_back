@@ -10,6 +10,7 @@ use App\Services\ChinaBilling\ChinaDraftService;
 use App\Services\ChinaCaja\ChinaBlDraftReader;
 use App\Services\ChinaCaja\ChinaContainerService;
 use App\Services\ChinaCaja\ContainerAreaAuthorization;
+use App\Services\ChinaCaja\ContainerAreaPendingService;
 use App\Services\ChinaCaja\ContainerAreaRules;
 use App\Services\ChinaCaja\ContainerAreaService;
 use Carbon\Carbon;
@@ -165,6 +166,65 @@ class ContainerAreaStagesTest extends TestCase
         $this->assertSame('Completado', $this->service()->find($id, [1])['progress']['label']);
     }
 
+    public function test_el_plazo_del_informe_corre_desde_el_80_por_ciento_y_no_se_vuelve_a_bloquear(): void
+    {
+        $this->today('2026-12-24 15:00:00'); // 10:00 en Lima
+        $id = $this->container('2026-12-28');
+        $this->supplier($id, 10, 80, 'LOADED');
+        $this->supplier($id, 10, 20, 'R');
+        $this->assertSame([1, 0], [$this->service()->activateReports(), $this->service()->activateReports()]);
+
+        $sales = fn () => app(ContainerAreaPendingService::class)->list(self::SALES);
+        $report = fn () => array_values(array_filter($sales(), fn (array $item) => $item['section'] === 'Informe de llenado'));
+        $this->assertSame(['Vence 29/12/2026 10:00', false], [$report()[0]['tag'], $report()[0]['urgent']]);
+
+        DB::table('contenedor_consolidado_cotizacion_proveedores')->where('cbm_total_china', 80)->update(['estados_proveedor' => 'R']);
+        $this->today('2026-12-29 15:01:00');
+        $this->assertSame(['Vencido 29/12/2026 10:00', true], [$report()[0]['tag'], $report()[0]['urgent']]);
+        $row = $this->service()->saveReport($id, UploadedFile::fake()->create('informe.pdf', 5, 'application/pdf'), self::SALES);
+        $this->assertFalse($row['documents']['report_overdue']);
+        $this->assertSame([], $report());
+    }
+
+    public function test_pendientes_de_ventas_e_importaciones(): void
+    {
+        $this->today('2026-12-10 15:00:00');
+        $id = $this->container('2026-12-17');
+        $this->container('2026-12-20');
+        $pending = app(ContainerAreaPendingService::class);
+        $this->assertSame([['Solicitar reserva de contenedor', false, 'Cierra en 7 días', '/cargaconsolidada/abiertos?etapas='.$id.'&etapa=1']],
+            array_map(fn (array $item) => [$item['title'], $item['urgent'], $item['tag'], $item['to']], $pending->list(self::SALES)));
+        $this->assertSame([], $pending->list(self::IMPORTS));
+
+        $this->today('2026-12-16 15:00:00');
+        $item = $pending->list(self::IMPORTS)[0];
+        $this->assertSame(['Completar información del BL', 'Cierra mañana', true], [$item['title'], $item['tag'], $item['urgent']]);
+        $this->assertTrue($pending->list(self::SALES)[0]['urgent']);
+        $this->service()->saveBl($id, $this->bl(), self::IMPORTS);
+        $this->assertSame([], $pending->list(self::IMPORTS));
+        $this->service()->requestReservation($id, '40 ST', self::SALES);
+        $this->assertNotContains($id, array_map(fn (array $item) => (int) explode('etapas=', $item['to'])[1], $pending->list(self::SALES)));
+    }
+
+    public function test_el_aviso_de_otro_tipo_se_quita_al_verlo_y_vuelve_si_china_cambia_de_nuevo(): void
+    {
+        $id = $this->container('2027-01-20');
+        $this->service()->requestReservation($id, '20 GP', self::SALES);
+        $this->confirm($id, '40 HQ');
+        $titles = fn () => array_column(app(ContainerAreaPendingService::class)->list(self::SALES), 'detail');
+        $this->assertStringContainsString('Solicitaste 20 GP, pero China reservó 40 HQ', $titles()[0]);
+        $this->assertTrue($this->service()->seeTypeChange($id, self::SALES)['reservation']['change_seen']);
+        $this->assertSame([], $titles());
+        $this->confirm($id, '40 ST');
+        $this->assertStringContainsString('40 ST', $titles()[0]);
+    }
+
+    public function test_puerto_destino_arranca_en_callao_y_cuenta_en_la_reserva(): void
+    {
+        $id = $this->container();
+        $this->assertSame('Callao', $this->service()->find($id, [1])['reservation']['destination_port']);
+    }
+
     private function service(): ContainerAreaService
     {
         return app(ContainerAreaService::class);
@@ -242,7 +302,8 @@ class ContainerAreaStagesTest extends TestCase
             $table->decimal('cubicaje_maximo', 8, 2)->nullable();
         });
         foreach (['2026_11_10_100000_create_china_billing_tables', '2026_11_24_100000_create_china_cash_and_container_tables', '2026_12_01_100000_add_reservation_open_to_china_container_stages',
-            '2026_12_14_120000_add_bl_official_confirmed_to_china_container_stages', '2026_12_29_180000_add_area_stages_to_china_container_stages'] as $migration) {
+            '2026_12_14_120000_add_bl_official_confirmed_to_china_container_stages', '2026_12_29_180000_add_area_stages_to_china_container_stages',
+            '2026_12_29_220000_add_report_deadline_to_china_container_stages'] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }
     }

@@ -14,6 +14,7 @@ use App\Services\CargaConsolidada\ContenedorCubicaje;
 use App\Services\ChinaBilling\ChinaBillingCalculator;
 use App\Services\ChinaBilling\ChinaBillingReader;
 use App\Services\ChinaBilling\ChinaDraftService;
+use App\Services\ChinaReception\ChinaBlGoods;
 use App\Traits\FileTrait;
 use App\Traits\UsesObjectStorage;
 use Carbon\CarbonImmutable;
@@ -98,7 +99,12 @@ class ChinaContainerService
         $row = $this->find($containerId, $actor['organization_ids']);
         $this->guardLocks($row, $data, $files);
         $this->guardDescription($row, $data);
+        $this->guardDraft($row, $files);
         $values = [];
+        $type = $this->defaultType($row, $data);
+        if ($type !== null) {
+            $values['container_type'] = $type;
+        }
         foreach (self::TEXT_FIELDS as $field) {
             if (array_key_exists($field, $data)) {
                 $values[$field] = trim((string) $data[$field]) === '' ? null : trim((string) $data[$field]);
@@ -136,7 +142,7 @@ class ChinaContainerService
             }
         }
         if (!empty($files['bl_draft'])) {
-            // El N. BL sale de la celda «B/L. NO.» del Excel; si no se encuentra se conserva el que ya tenía.
+            // El N. BL sale del documento (Excel, Word o PDF); si no se encuentra se conserva el que ya tenía.
             $detected = $this->blDraft->blNumber($files['bl_draft']);
             if ($detected !== null) {
                 $values['bl_number'] = $detected;
@@ -399,6 +405,7 @@ class ChinaContainerService
                 'bl_description_lock' => $this->descriptionLock($data, (int) $container->organizacion_id),
                 'operation' => $operation ? ['id' => (int) $operation->id, 'code' => $operation->code, 'status' => $metrics['status'], 'pending' => $metrics['pending']] : null,
                 'operation_to_approve' => $drafts->has($id),
+                'suggested_type' => $this->suggestedType($data, $container),
                 'collection' => $collection,
                 'freight' => [
                     'paid' => $freight !== null, 'payment_id' => $freight ? (int) $freight->id : null, 'code' => $freight ? sprintf('PF-%04d', $freight->id) : null,
@@ -451,12 +458,16 @@ class ChinaContainerService
         $data['bl_official_confirmed'] = (bool) ($stage->bl_official_confirmed ?? false);
         $data['requested_type'] = $stage->requested_type ?? null;
         $data['filling_report_name'] = $stage->filling_report_name ?? null;
+        $data['house'] = (int) $container->organizacion_id === Usuario::ID_ORGANIZACION_ADMIN;
         $data['reservation_open'] = (bool) ($stage->reservation_open ?? false);
         $data['own_reservation'] = array_filter(array_keys(ChinaContainerRules::RESERVATION), fn (string $key) => !empty($data[$key])) !== [];
         // Mientras China no los escriba se muestran los que ya puso Documentación.
         $data['sailing_on'] ??= $this->date($container->fecha_zarpe);
         $data['arrival_on'] ??= $this->date($container->fecha_arribo);
         $data['shipping_line'] ??= $container->naviera ?: null;
+        if ($data['house']) {
+            $data['destination_port'] ??= ChinaContainerRules::HOUSE_PORT;
+        }
 
         return $data;
     }
@@ -476,7 +487,7 @@ class ChinaContainerService
     private function guardLocks(array $row, array $data, array $files): void
     {
         $groups = [
-            0 => array_keys(ChinaContainerRules::RESERVATION),
+            0 => ['destination_port', ...array_keys(ChinaContainerRules::RESERVATION)],
             1 => ['list_updated', 'bl_consignee', 'bl_description'],
             2 => ['bl_number', 'bl_draft', 'remove_bl_draft'],
         ];
@@ -488,6 +499,14 @@ class ChinaContainerService
                 throw new ChinaBillingException($stage['lock_message'].'.', 409);
             }
         }
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function suggestedType(array $data, Contenedor $container): string
+    {
+        $defined = (string) $container->tipo_contenedor;
+
+        return $data['requested_type'] ?: (in_array($defined, ChinaContainerRules::CONTAINER_TYPES, true) ? $defined : ContainerAreaRules::DEFAULT_TYPE);
     }
 
     /** @param  array<string, mixed>  $data */
@@ -515,6 +534,40 @@ class ChinaContainerService
             && trim((string) $data['bl_description']) !== trim((string) $row['data']['bl_description'])) {
             throw new ChinaBillingException($row['bl_description_lock'].'.', 409);
         }
+        // Lo que registró Importaciones se puede corregir, no dejar incompleto.
+        if ($row['data']['house'] && array_key_exists('bl_description', $data) && trim((string) $data['bl_description']) !== trim((string) $row['data']['bl_description'])
+            && !ContainerAreaRules::goodsComplete(ChinaBlGoods::parse((string) $data['bl_description']))) {
+            throw new ChinaBillingException('Registra los '.ContainerAreaRules::BL_PRODUCTS.' productos con nombre y HS Code de 6 dígitos.');
+        }
+    }
+
+    /**
+     * El BL draft se arma con los productos que registra Importaciones.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<string, UploadedFile|null>  $files
+     */
+    private function guardDraft(array $row, array $files): void
+    {
+        if (!empty($files['bl_draft']) && $row['data']['house'] && empty($row['data']['bl_description'])) {
+            throw new ChinaBillingException('Importaciones aún no registra los productos del BL.', 409);
+        }
+    }
+
+    /**
+     * Al llenar la reserva sin elegir tipo queda el que solicitó Ventas (o 40 HQ), que es el que ya se muestra.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<string, mixed>  $data
+     */
+    private function defaultType(array $row, array $data): ?string
+    {
+        $fields = array_keys(ChinaContainerRules::reservationFields($row['data']));
+        if (!$row['data']['house'] || $row['data']['container_type'] || array_key_exists('container_type', $data) || array_intersect($fields, array_keys($data)) === []) {
+            return null;
+        }
+
+        return (string) $row['suggested_type'];
     }
 
     /** @param  array<string, mixed>  $row */

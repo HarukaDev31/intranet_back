@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ChinaCaja\SaveContainerBlRequest;
 use App\Http\Resources\ChinaCaja\ChinaCajaResource;
 use App\Services\ChinaCaja\ContainerAreaAuthorization;
+use App\Services\ChinaCaja\ContainerAreaPendingService;
 use App\Services\ChinaCaja\ContainerAreaRules;
 use App\Services\ChinaCaja\ContainerAreaService;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,7 @@ class ContainerAreaController extends Controller
     public function __construct(
         private readonly ContainerAreaAuthorization $authorization,
         private readonly ContainerAreaService $stages,
+        private readonly ContainerAreaPendingService $pending,
     ) {
     }
 
@@ -32,6 +34,26 @@ class ContainerAreaController extends Controller
 
             return ChinaCajaResource::collection($this->stages->rows($actor['organization_ids']))
                 ->additional(['success' => true, 'area' => $actor['area']])->response();
+        });
+    }
+
+    public function pending(Request $request): JsonResponse
+    {
+        return $this->responder(function () use ($request) {
+            $actor = $this->authorization->actor($request->user());
+
+            return ChinaCajaResource::collection($this->pending->list($actor))
+                ->additional(['success' => true, 'sections' => ContainerAreaPendingService::sections($actor['area'])])->response();
+        });
+    }
+
+    public function seeTypeChange(Request $request, int $id): JsonResponse
+    {
+        return $this->responder(function () use ($request, $id) {
+            $actor = $this->authorization->actor($request->user());
+            $this->authorization->requireArea($actor, ContainerAreaRules::AREA_SALES);
+
+            return $this->ok(new ChinaCajaResource($this->stages->seeTypeChange($id, $actor)));
         });
     }
 

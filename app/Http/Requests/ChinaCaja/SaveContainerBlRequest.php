@@ -18,7 +18,7 @@ class SaveContainerBlRequest extends FormRequest
         return [
             'consignee' => ['required', 'string', 'max:200'],
             'tax_id' => ['required', 'digits:11'],
-            'goods' => ['required', 'array', 'size:'.ContainerAreaRules::BL_PRODUCTS],
+            'goods' => ['required', 'array', 'min:'.ContainerAreaRules::BL_PRODUCTS, 'max:'.ContainerAreaRules::BL_PRODUCTS_MAX],
             'goods.*.name' => ['required', 'string', 'max:200', 'regex:/[\pL\pN]/u'],
             'goods.*.hs_code' => ['required', 'digits:6'],
         ];

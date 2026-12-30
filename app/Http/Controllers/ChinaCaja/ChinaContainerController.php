@@ -21,8 +21,8 @@ class ChinaContainerController extends Controller
 
     private const FILE_RULE = ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:20480'];
 
-    /** El BL draft es el Excel de la naviera: de ahí se toma el N. BL (celda «B/L. NO.»). */
-    private const BL_DRAFT_RULE = ['nullable', 'file', 'mimes:xlsx,xls', 'max:20480'];
+    /** BL draft de la naviera: de ahí se toma el N. BL («B/L. NO.»). */
+    private const BL_DRAFT_RULE = ['nullable', 'file', 'mimes:xlsx,xls,pdf,doc,docx', 'max:20480'];
 
     public function __construct(
         private readonly ChinaBillingAuthorization $authorization,

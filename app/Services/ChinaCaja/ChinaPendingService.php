@@ -56,7 +56,16 @@ class ChinaPendingService
             $label = $row['label'].' · '.$row['country'];
             foreach ($row['progress']['stages'] as $stage) {
                 if (!$stage['locked'] && $stage['done'] < $stage['total']) {
-                    $add('Carga consolidada', 'Etapa '.$stage['number'], false, 'Etapa '.$stage['number'], $stage['title'].' pendiente',
+                    // CFG-26-0074: la reserva que pidió Ventas y el BL draft se nombran por su acción.
+                    $requested = $stage['number'] === 1 && $row['data']['requested_type'];
+                    $draft = $stage['number'] === 3 && $row['data']['house'] && $row['data']['bl_description'] && !$row['data']['bl_draft_path'];
+                    $urgent = $requested && $row['closing_on'] && $row['closing_on'] <= $today->addDays(2)->toDateString();
+                    $title = match (true) {
+                        (bool) $requested => 'Reservar contenedor solicitado · '.$row['data']['requested_type'],
+                        (bool) $draft => 'Subir BL draft',
+                        default => $stage['title'].' pendiente',
+                    };
+                    $add('Carga consolidada', 'Etapa '.$stage['number'], (bool) $urgent, $draft ? 'Por hacer' : 'Etapa '.$stage['number'], $title,
                         $label.' · '.$stage['done'].' de '.$stage['total'].match ($stage['number']) {
                             1 => ' datos',
                             2 => ' · llenado '.($row['data']['filling_on'] ? date('d/m/Y', strtotime($row['data']['filling_on'])) : '—'),

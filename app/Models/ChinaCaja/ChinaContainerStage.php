@@ -36,6 +36,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $filling_report_path
  * @property string|null $filling_report_name
  * @property string|null $filling_report_at
+ * @property string|null $filling_report_active_at
+ * @property string|null $seen_type
  * @property int|null $updated_by
  */
 class ChinaContainerStage extends Model
@@ -71,6 +73,8 @@ class ChinaContainerStage extends Model
         'filling_report_path',
         'filling_report_name',
         'filling_report_at',
+        'filling_report_active_at',
+        'seen_type',
         'updated_by',
     ];
 

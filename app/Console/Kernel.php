@@ -67,6 +67,9 @@ class Kernel extends ConsoleKernel
             })
             ->withoutOverlapping();
 
+        // CFG-26-0074: 80% en Loaded → empieza el plazo del informe de llenado
+        $schedule->command('etapas-contenedor:activar-informes')->everyFiveMinutes()->withoutOverlapping();
+
         // China: valida CERRADO (3 etapas listas / etapa vuelta atrás) todos los días
         $schedule->command('china:sincronizar-cerrado')->dailyAt('04:00')->withoutOverlapping();
 
