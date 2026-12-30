@@ -29,6 +29,13 @@ use Illuminate\Database\Eloquent\Model;
  * @property bool $bl_official_confirmed
  * @property bool $telex
  * @property bool $reservation_open
+ * @property string|null $requested_type
+ * @property string|null $requested_at
+ * @property int|null $requested_by
+ * @property string|null $bl_tax_id
+ * @property string|null $filling_report_path
+ * @property string|null $filling_report_name
+ * @property string|null $filling_report_at
  * @property int|null $updated_by
  */
 class ChinaContainerStage extends Model
@@ -57,6 +64,13 @@ class ChinaContainerStage extends Model
         'bl_official_confirmed',
         'telex',
         'reservation_open',
+        'requested_type',
+        'requested_at',
+        'requested_by',
+        'bl_tax_id',
+        'filling_report_path',
+        'filling_report_name',
+        'filling_report_at',
         'updated_by',
     ];
 

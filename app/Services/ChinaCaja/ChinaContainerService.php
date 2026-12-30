@@ -8,6 +8,7 @@ use App\Models\ChinaCaja\ChinaContainerStage;
 use App\Models\ChinaCaja\ChinaFreightPayment;
 use App\Models\ChinaCaja\ChinaFreightPaymentItem;
 use App\Models\ChinaCaja\ChinaShippingOption;
+use App\Models\Usuario;
 use App\Services\CargaConsolidada\CargaConsolidadaCacheService;
 use App\Services\CargaConsolidada\ContenedorCubicaje;
 use App\Services\ChinaBilling\ChinaBillingCalculator;
@@ -96,6 +97,7 @@ class ChinaContainerService
     {
         $row = $this->find($containerId, $actor['organization_ids']);
         $this->guardLocks($row, $data, $files);
+        $this->guardDescription($row, $data);
         $values = [];
         foreach (self::TEXT_FIELDS as $field) {
             if (array_key_exists($field, $data)) {
@@ -392,6 +394,9 @@ class ChinaContainerService
                 'data' => $data,
                 'bl_draft_url' => $this->url($data['bl_draft_path']),
                 'bl_official_url' => $this->url($data['bl_official_path']),
+                'filling_report_url' => $this->url($stages->get($id)->filling_report_path ?? null),
+                // CFG-26-0074: en Pro Business la mercadería la registra primero Importaciones.
+                'bl_description_lock' => $this->descriptionLock($data, (int) $container->organizacion_id),
                 'operation' => $operation ? ['id' => (int) $operation->id, 'code' => $operation->code, 'status' => $metrics['status'], 'pending' => $metrics['pending']] : null,
                 'operation_to_approve' => $drafts->has($id),
                 'collection' => $collection,
@@ -425,8 +430,12 @@ class ChinaContainerService
         return $rows;
     }
 
-    /** @return array<string, mixed> */
-    private function stageData(?ChinaContainerStage $stage, Contenedor $container): array
+    /**
+     * Datos de la etapa; lo que China no escribió se completa con lo de Documentación.
+     *
+     * @return array<string, mixed>
+     */
+    public function stageData(?ChinaContainerStage $stage, Contenedor $container): array
     {
         $data = [];
         foreach (self::TEXT_FIELDS as $field) {
@@ -440,6 +449,8 @@ class ChinaContainerService
         $data['list_updated'] = (bool) ($stage->list_updated ?? false);
         $data['telex'] = (bool) ($stage->telex ?? false);
         $data['bl_official_confirmed'] = (bool) ($stage->bl_official_confirmed ?? false);
+        $data['requested_type'] = $stage->requested_type ?? null;
+        $data['filling_report_name'] = $stage->filling_report_name ?? null;
         $data['reservation_open'] = (bool) ($stage->reservation_open ?? false);
         $data['own_reservation'] = array_filter(array_keys(ChinaContainerRules::RESERVATION), fn (string $key) => !empty($data[$key])) !== [];
         // Mientras China no los escriba se muestran los que ya puso Documentación.
@@ -476,6 +487,33 @@ class ChinaContainerService
             if ($stage['locked'] && !$row['closed'] && array_intersect($fields, $sent) !== []) {
                 throw new ChinaBillingException($stage['lock_message'].'.', 409);
             }
+        }
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function descriptionLock(array $data, int $organizationId): ?string
+    {
+        // Los consolidados de socios no pasan por Importaciones: ahí la sigue escribiendo China.
+        if ($organizationId !== Usuario::ID_ORGANIZACION_ADMIN) {
+            return null;
+        }
+
+        return match (true) {
+            empty($data['bl_description']) => 'Importaciones aún no registra los productos del BL',
+            !empty($data['bl_draft_path']) => 'Con el BL draft subido los productos del BL ya no se editan',
+            default => null,
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @param  array<string, mixed>  $data
+     */
+    private function guardDescription(array $row, array $data): void
+    {
+        if ($row['bl_description_lock'] !== null && array_key_exists('bl_description', $data)
+            && trim((string) $data['bl_description']) !== trim((string) $row['data']['bl_description'])) {
+            throw new ChinaBillingException($row['bl_description_lock'].'.', 409);
         }
     }
 

@@ -19,7 +19,7 @@ class ContenedorCubicaje
     public const DIAS_AVISO = 7;
 
     /**
-     * Cubicaje máximo de cada tipo. 40 HQ queda en 67 CBM, como el selector de cotización.
+     * Cubicaje máximo de cada tipo. CFG-26-0074: 20 GP = 27, 40 ST = 57 y 40 HQ = 67 CBM.
      *
      * @var array<string, float>
      */
@@ -27,10 +27,10 @@ class ContenedorCubicaje
         '20 pies' => 27.0,
         '40 pies' => 57.0,
         'LCL' => 67.0,
-        '20 GP' => 28.0,
+        '20 GP' => 27.0,
         '20 ST' => 28.0,
         '40 NOR' => 67.0,
-        '40 ST' => 67.0,
+        '40 ST' => 57.0,
         '40 HQ' => 67.0,
     ];
 
