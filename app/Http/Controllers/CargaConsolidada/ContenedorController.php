@@ -428,8 +428,7 @@ class ContenedorController extends Controller
                 'fecha_zarpe' => $c->fecha_zarpe,
                 'empresa' => $c->empresa,
                 'estado_documentacion' => $c->estado_documentacion,
-                // Completados: COMPLETADO con las 3 etapas listas se muestra como CERRADO (china_cerrado_at).
-                'estado_china' => $c->china_cerrado_at ? Contenedor::ESTADO_CHINA_CERRADO : $c->estado_china,
+                'estado_china' => ConsolidadoFiltrosService::estadoMostrado($c),
                 'estado_finanzas' => $c->estado_finanzas,
                 'pais' => $c->pais,
                 'pais_iso2' => $c->paisFlag ? strtolower((string) $c->paisFlag->iso2) : null,
