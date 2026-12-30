@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\CargaConsolidada\Contenedor;
 use App\Services\Delivery\DeliveryFormLinkCoordinationNotifier;
 use App\Support\WhatsApp\CoordinacionWhatsappPayload;
+use App\Services\Clientes\EnlaceFormulario;
 use App\Support\Organizacion\OrganizacionPortalUrls;
 use App\Traits\WhatsappTrait;
 use Illuminate\Bus\Queueable;
@@ -86,6 +87,7 @@ class SendDeliveryFormBulkJob implements ShouldQueue
                     })
                     ->select([
                         'C.id',
+                        'C.uuid',
                         'C.id_contenedor',
                         'C.telefono',
                         'C.nombre as nombre_cliente',
@@ -118,7 +120,8 @@ class SendDeliveryFormBulkJob implements ShouldQueue
                     (string) $contenedor->carga,
                     (string) ($row->nombre_cliente ?? ''),
                     $typeForm,
-                    (int) $row->id_contenedor
+                    (int) $row->id_contenedor,
+                    $row->uuid
                 );
 
                 $telefono = preg_replace('/\D+/', '', (string) $row->telefono);
@@ -134,7 +137,7 @@ class SendDeliveryFormBulkJob implements ShouldQueue
                     ? trim((string) $row->nombre_cliente)
                     : 'cliente';
                 $cargaStr = (string) $contenedor->carga;
-                $linkForm = $this->buildFormularioEntregaUrl((int) $row->id_contenedor, $typeForm);
+                $linkForm = $this->buildFormularioEntregaUrl((int) $row->id_contenedor, $row->uuid, $typeForm);
 
                 if (config('meta_whatsapp.coordinacion_enabled')) {
                     $payloadPrincipal = $typeForm === 1
@@ -231,22 +234,22 @@ class SendDeliveryFormBulkJob implements ShouldQueue
             . 'ELSE NULL END';
     }
 
-    private function buildFormularioEntregaUrl(int $idContenedor, ?int $typeForm): string
+    private function buildFormularioEntregaUrl(int $idContenedor, mixed $uuid, ?int $typeForm): string
     {
         $contenedor = Contenedor::query()->whereKey($idContenedor)->first();
 
         return OrganizacionPortalUrls::formularioEntrega(
             OrganizacionPortalUrls::orgIdFromParent($contenedor),
-            $idContenedor,
+            EnlaceFormulario::referencia($uuid, $idContenedor),
             $typeForm
         );
     }
 
-    private function buildDeliveryFormsMessages(string $carga, string $nombreCliente, ?int $typeForm, int $idContenedor): array
+    private function buildDeliveryFormsMessages(string $carga, string $nombreCliente, ?int $typeForm, int $idContenedor, mixed $uuid): array
     {
         $isLima = ($typeForm === 1);
         $isProvincia = ($typeForm === 0);
-        $forms = $this->buildFormularioEntregaUrl($idContenedor, $typeForm);
+        $forms = $this->buildFormularioEntregaUrl($idContenedor, $uuid, $typeForm);
         $destinoCliente = $isLima ? 'Lima' : ($isProvincia ? 'Provincia' : '');
         $nombreCliente = trim($nombreCliente) !== '' ? trim($nombreCliente) : 'cliente';
         $lineaDestino = $destinoCliente !== '' ? "Cliente: {$destinoCliente}\n\n" : '';
