@@ -34,6 +34,9 @@ use App\Support\Organizacion\OrganizacionPaisesHabilitados;
 use App\Services\CargaConsolidada\CargaConsolidadaCacheService;
 use App\Services\CargaConsolidada\CbmImoService;
 use App\Services\CargaConsolidada\ConsolidadoFiltrosService;
+use App\Models\ChinaReception\ChinaContainerDocument;
+use App\Services\ChinaReception\ChinaCargoService;
+use App\Services\CargaConsolidada\CustomersHeadersService;
 use App\Services\CargaConsolidada\ReporteMarketingService;
 use App\Exports\ContenedoresExport;
 use App\Exports\ReporteMarketingContenedorExport;
@@ -354,6 +357,10 @@ class ContenedorController extends Controller
 
         $pageIds = collect($data->items())->pluck('id')->all();
         ['vendidos' => $cbmVendidos, 'embarcados' => $cbmEmbarcados] = $this->loadCbmTotalsForContenedores($pageIds);
+        // China compara lo declarado por proveedor con lo medido: misma suma que el detalle del consolidado.
+        if (Usuario::esRolAlmacenChina($effectiveRole) && $pageIds !== []) {
+            $cbmVendidos = $cbmEmbarcados = app(CustomersHeadersService::class)->cbmPorContenedor(array_map('intval', $pageIds));
+        }
         $orgByContenedor = [];
         foreach ($data->items() as $contenedorItem) {
             $orgByContenedor[$contenedorItem->id] = (int) $contenedorItem->organizacion_id;
@@ -1898,7 +1905,7 @@ Le estaré informando cualquier avance 🫡.";
 
             $file = $request->file('file');
 
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'];
+            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'zip'];
             $fileExtension = strtolower($file->getClientOriginalExtension());
 
             if (!in_array($fileExtension, $allowedExtensions)) {
@@ -1930,6 +1937,7 @@ Le estaré informando cualquier avance 🫡.";
 
             $user = auth()->user();
             $userId = $user ? $user->ID_Usuario : null;
+            app(ChinaCargoService::class)->rememberPacking($idContenedor, ChinaContainerDocument::PACKING_CHINA, $file, $fileUrl, $userId);
             $userGroup = $user ? $user->No_Grupo : null;
 
             ProcessPackingListUploadJob::dispatch(
@@ -1976,7 +1984,7 @@ Le estaré informando cualquier avance 🫡.";
             }
 
             $file = $request->file('file');
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'];
+            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'txt', 'zip'];
             $fileExtension = strtolower($file->getClientOriginalExtension());
 
             if (!in_array($fileExtension, $allowedExtensions)) {
@@ -2001,6 +2009,8 @@ Le estaré informando cualquier avance 🫡.";
             $contenedor->update([
                 'lista_embarque_real_url' => $fileUrl,
             ]);
+            $userReal = auth()->user();
+            app(ChinaCargoService::class)->rememberPacking($idContenedor, ChinaContainerDocument::PACKING_REAL, $file, $fileUrl, $userReal ? $userReal->ID_Usuario : null);
 
             return response()->json([
                 'success' => true,

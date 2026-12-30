@@ -49,6 +49,11 @@ class ChinaBillingAuthorization
             return array_values(array_unique(array_map('intval', $allActiveIds)));
         }
 
+        // PRY-26-0003: Almacén China no ve operaciones, cobros ni sus documentos, ni los de su organización.
+        if ($this->isAlmacenChina($user)) {
+            throw new ChinaBillingException('No tienes permiso para ver operaciones.', 403);
+        }
+
         $own = (int) $user->getAttribute('ID_Organizacion');
         if ($own <= 0) {
             throw new ChinaBillingException('No tienes permiso para ver operaciones.', 403);
@@ -90,6 +95,11 @@ class ChinaBillingAuthorization
             ->where('gu.ID_Usuario', (int) $userId)
             ->where('m.url_intranet_v2', OrganizacionClienteService::MENU_PAGOS_URL)
             ->exists();
+    }
+
+    private function isAlmacenChina(Usuario $user): bool
+    {
+        return Usuario::normalizarRol($this->groupName($user)) === Usuario::normalizarRol(Usuario::ROL_ALMACEN_CHINA);
     }
 
     private function isEncargadoChina(Usuario $user): bool

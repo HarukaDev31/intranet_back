@@ -408,6 +408,11 @@ Route::group(['prefix' => 'carga-consolidada', 'middleware' => ['jwt.auth', 'car
 
     // Customers global (Almacén China)
     Route::get('customers', [CustomersController::class, 'index']);
+    Route::get('customers/{idCotizacion}/recepcion', [CustomersController::class, 'recepcion'])->whereNumber('idCotizacion');
+    Route::get('customers/proveedores/{idProveedor}/shipping-mark', [CustomersController::class, 'shippingMark'])->whereNumber('idProveedor');
+    Route::get('customers/consolidados/{idContenedor}', [CustomersController::class, 'consolidado'])->whereNumber('idContenedor');
+    Route::post('customers/consolidados/{idContenedor}/documentos', [CustomersController::class, 'agregarDocumento'])->whereNumber('idContenedor');
+    Route::delete('customers/consolidados/{idContenedor}/documentos/{idDocumento}', [CustomersController::class, 'eliminarDocumento'])->whereNumber(['idContenedor', 'idDocumento']);
 
     // Boletín químico
     Route::group(['prefix' => 'boletin-quimico'], function () {
