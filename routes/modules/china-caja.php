@@ -2,7 +2,16 @@
 
 use App\Http\Controllers\ChinaCaja\ChinaCashController;
 use App\Http\Controllers\ChinaCaja\ChinaContainerController;
+use App\Http\Controllers\ChinaCaja\ContainerAreaController;
 use Illuminate\Support\Facades\Route;
+
+// CFG-26-0074: Etapas para Ventas (Cotizador) e Importaciones (Coordinación).
+Route::group(['prefix' => 'etapas-contenedor', 'middleware' => 'jwt.auth'], function () {
+    Route::get('/', [ContainerAreaController::class, 'index']);
+    Route::post('{id}/reserva', [ContainerAreaController::class, 'requestReservation'])->whereNumber('id');
+    Route::post('{id}/bl', [ContainerAreaController::class, 'saveBl'])->whereNumber('id');
+    Route::post('{id}/informe', [ContainerAreaController::class, 'saveReport'])->whereNumber('id');
+});
 
 Route::group(['prefix' => 'china-caja', 'middleware' => 'jwt.auth'], function () {
     Route::get('pendientes', [ChinaContainerController::class, 'pending']);

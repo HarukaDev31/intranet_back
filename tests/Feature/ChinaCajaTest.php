@@ -97,6 +97,23 @@ class ChinaCajaTest extends TestCase
         $this->assertSame(['PERU'], $this->containers()->countries([1]));
     }
 
+    public function test_los_productos_del_bl_los_registra_primero_importaciones(): void
+    {
+        $id = $this->container('COMPLETADO');
+        $this->assertFails(fn () => $this->containers()->update($id, ['bl_description' => 'A | 870891'], [], self::ACTOR), 'Importaciones aún no registra');
+        DB::table('china_container_stages')->updateOrInsert(['container_id' => $id], ['bl_description' => 'A | 870891']);
+        $this->assertSame('B | 870891', $this->containers()->update($id, ['bl_description' => 'B | 870891'], [], self::ACTOR)['data']['bl_description']);
+
+        DB::table('china_container_stages')->where('container_id', $id)->update(['bl_draft_path' => 'x.xlsx']);
+        $this->assertFails(fn () => $this->containers()->update($id, ['bl_description' => 'C | 870891'], [], self::ACTOR), 'ya no se editan');
+
+        // Los socios no tienen Importaciones: China la escribe como antes.
+        $partner = $this->container('COMPLETADO');
+        DB::table('carga_consolidada_contenedor')->where('id', $partner)->update(['organizacion_id' => 2]);
+        $row = $this->containers()->update($partner, ['bl_description' => 'A | 870891'], [], ['id' => 9, 'name' => 'Armando', 'organization_ids' => [1, 2]]);
+        $this->assertSame('A | 870891', $row['data']['bl_description']);
+    }
+
     public function test_el_flete_vence_7_dias_antes_se_paga_una_vez_y_sale_de_pendientes(): void
     {
         $id = $this->container('COMPLETADO');
@@ -356,5 +373,6 @@ class ChinaCajaTest extends TestCase
         (require database_path('migrations/2026_11_10_100000_create_china_billing_tables.php'))->up();
         (require database_path('migrations/2026_11_24_100000_create_china_cash_and_container_tables.php'))->up();
         (require database_path('migrations/2026_12_01_100000_add_reservation_open_to_china_container_stages.php'))->up();
+        (require database_path('migrations/2026_12_29_180000_add_area_stages_to_china_container_stages.php'))->up();
     }
 }
