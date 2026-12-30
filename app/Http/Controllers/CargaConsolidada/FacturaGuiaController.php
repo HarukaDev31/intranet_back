@@ -25,6 +25,7 @@ use App\Models\UsuarioDatosFacturacion;
 use App\Helpers\ComprobanteFormResolverHelper;
 use App\Helpers\UserLookupHelper;
 use App\Exports\FacturaGuiaClientesFacturacionExport;
+use App\Services\Clientes\EnlaceFormulario;
 use App\Support\Organizacion\OrganizacionPortalUrls;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -110,7 +111,8 @@ class FacturaGuiaController extends Controller
     private function buildMensajeFormularioNuevo(Cotizacion $cotizacion, $idContenedor, $clientesUrlBase)
     {
         $carga = $cotizacion->contenedor ? $cotizacion->contenedor->carga : 'N/A';
-        $link = rtrim($clientesUrlBase, '/') . '/formulario-comprobante/' . $idContenedor;
+        $link = rtrim($clientesUrlBase, '/') . '/formulario-comprobante/'
+            . EnlaceFormulario::referencia($cotizacion->getAttribute('uuid'), (int) $idContenedor);
 
         return "Hola {$cotizacion->nombre} 🙋🏻‍♀️,\n\n" .
             "Somos del área contable de Pro Business.\n" .
