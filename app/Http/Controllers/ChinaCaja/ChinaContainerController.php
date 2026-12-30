@@ -21,8 +21,8 @@ class ChinaContainerController extends Controller
 
     private const FILE_RULE = ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:20480'];
 
-    /** BL draft de la naviera: de ahí se toma el N. BL («B/L. NO.»). */
-    private const BL_DRAFT_RULE = ['nullable', 'file', 'mimes:xlsx,xls,pdf,doc,docx', 'max:20480'];
+    /** BL draft y BL final aceptan los formatos de la maqueta. El N. BL solo se lee del draft en Excel (celda «B/L. NO.»). */
+    private const BL_RULE = ['nullable', 'file', 'extensions:xls,xlsx,xlsm,csv,pdf,doc,docx,jpg,jpeg,png,webp,zip', 'max:20480'];
 
     public function __construct(
         private readonly ChinaBillingAuthorization $authorization,
@@ -58,7 +58,7 @@ class ChinaContainerController extends Controller
                 'list_updated' => ['sometimes', 'boolean'], 'telex' => ['sometimes', 'boolean'], 'reservation_open' => ['sometimes', 'boolean'],
                 'bl_official_confirmed' => ['sometimes', 'boolean'],
                 'remove_bl_draft' => ['sometimes', 'boolean'], 'remove_bl_official' => ['sometimes', 'boolean'],
-                'bl_draft' => self::BL_DRAFT_RULE, 'bl_official' => self::FILE_RULE,
+                'bl_draft' => self::BL_RULE, 'bl_official' => self::BL_RULE,
             ]);
             unset($data['bl_draft'], $data['bl_official']);
             $files = ['bl_draft' => $request->file('bl_draft'), 'bl_official' => $request->file('bl_official')];

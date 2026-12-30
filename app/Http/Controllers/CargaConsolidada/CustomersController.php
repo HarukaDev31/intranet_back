@@ -52,6 +52,7 @@ class CustomersController extends Controller
                     'pagination' => $this->emptyPagination(),
                     'headers' => $this->emptyHeaders(),
                     'paises' => [],
+                    'cargas' => [],
                     'tabs' => ['pending' => 0, 'completed' => 0],
                 ]);
             }
@@ -69,11 +70,15 @@ class CustomersController extends Controller
 
             // Dentro de un consolidado (abierto o embarcado) se listan solo sus clientes.
             $idContenedor = (int) $request->input('id_contenedor', 0);
+            $idCarga = $idContenedor > 0 ? 0 : (int) $request->input('id_carga', 0);
             $medido = $request->input('medido');
             $container = $idContenedor > 0 ? $this->cargo->detail($idContenedor, $orgIds) : null;
 
             $baseQuery = $this->baseCustomersQuery($orgIds, $idContenedor);
             $this->applyCustomersFilters($baseQuery, $search, $idPais, $estadoChina, null, $fechaInicio, $fechaFin);
+            if ($idCarga > 0) {
+                $baseQuery->where('CC.id_contenedor', $idCarga);
+            }
             if (in_array($medido, ['si', 'no'], true)) {
                 $baseQuery->whereExists(function ($sub) use ($medido) {
                     $sub->select(DB::raw(1))->from($this->tableProveedor . ' as PRM')->whereColumn('PRM.id_cotizacion', 'CC.id');
@@ -98,6 +103,7 @@ class CustomersController extends Controller
             // Los totales no dependen de la pestaña ni de los filtros.
             $headers = $container ? (new CustomersHeadersService())->buildForContenedor($idContenedor) : $this->buildHeaders($orgIds);
             $paises = $this->buildPaises($orgIds);
+            $cargas = $container ? [] : $this->buildCargas($orgIds);
 
             if (empty($ids)) {
                 return response()->json([
@@ -113,6 +119,7 @@ class CustomersController extends Controller
                     ],
                     'headers' => $headers,
                     'paises' => $paises,
+                    'cargas' => $cargas,
                     'tabs' => $tabs,
                     'container' => $container,
                 ]);
@@ -138,8 +145,10 @@ class CustomersController extends Controller
                 ->get()
                 ->keyBy('id');
 
+            // Orden fijo: sin él, al guardar un proveedor MySQL lo puede devolver en otra posición.
             $proveedoresQuery = DB::table($this->tableProveedor)
                 ->whereIn('id_cotizacion', $ids)
+                ->orderBy('id')
                 ->select([
                     'id',
                     'id_cotizacion',
@@ -241,6 +250,7 @@ class CustomersController extends Controller
                 ],
                 'headers' => $headers,
                 'paises' => $paises,
+                'cargas' => $cargas,
                 'tabs' => $tabs,
                 'container' => $container,
             ]);
@@ -444,6 +454,28 @@ class CustomersController extends Controller
             ->distinct()
             ->orderBy('P.No_Pais')
             ->get()
+            ->values();
+    }
+
+    /** Consolidados con clientes en Seguimiento, para el filtro por carga. */
+    private function buildCargas($orgIds)
+    {
+        return $this->baseCustomersQuery($orgIds)
+            ->select(['CONT.id', 'CONT.carga', 'CONT.f_inicio', 'CONT.id_pais', 'P.No_Pais as pais'])
+            ->distinct()
+            ->orderBy('CONT.f_inicio', 'desc')
+            ->orderBy('CONT.id', 'desc')
+            ->get()
+            ->map(function ($carga) {
+                $anio = $carga->f_inicio ? date('Y', strtotime($carga->f_inicio)) : '';
+
+                return [
+                    'id' => (int) $carga->id,
+                    'label' => '#' . $carga->carga . ($anio !== '' ? '-' . $anio : ''),
+                    'id_pais' => (int) $carga->id_pais,
+                    'pais' => $carga->pais,
+                ];
+            })
             ->values();
     }
 
