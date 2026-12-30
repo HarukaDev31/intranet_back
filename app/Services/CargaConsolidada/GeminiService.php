@@ -551,6 +551,24 @@ class GeminiService
      * @return array{success: bool, data: array|null, error: string|null}
      */
     /**
+     * N.° de BL de un BL draft en PDF.
+     *
+     * @return array{success: bool, data: array<string, mixed>|null, error: string|null}
+     */
+    public function extractBlNumber(string $filePath, string $mimeType): array
+    {
+        $result = $this->callGemini(
+            $filePath,
+            $mimeType,
+            'Este documento es un BL draft. Devuelve bl_number: el número que figura en "B/L. NO." (o "BL No."), sin espacios. Si no aparece, null. No inventes datos.',
+            4096,
+            ['type' => 'OBJECT', 'properties' => ['bl_number' => ['type' => 'STRING', 'nullable' => true]]]
+        );
+
+        return ['success' => (bool) $result['success'], 'data' => $result['data'] ?? null, 'error' => $result['error'] ?? null];
+    }
+
+    /**
      * @param  string  $prompt
      * @param  int  $maxOutputTokens
      * @param  float  $temperature

@@ -19,6 +19,9 @@ final class ContainerAreaRules
 
     public const BL_PRODUCTS = 5;
 
+    /** Los registrados antes de este flujo pueden tener más. */
+    public const BL_PRODUCTS_MAX = 20;
+
     /** El informe de llenado se activa con este % del CBM de China en Loaded. */
     public const REPORT_LOADED_PERCENT = 80.0;
 
@@ -38,7 +41,7 @@ final class ContainerAreaRules
         if (empty($data['own_reservation'])) {
             return false;
         }
-        foreach (array_keys(ChinaContainerRules::RESERVATION) as $key) {
+        foreach (['container_type', ...array_keys(ChinaContainerRules::reservationFields($data))] as $key) {
             if (trim((string) ($data[$key] ?? '')) === '' || ($key === 'freight_usd' && (float) $data[$key] <= 0)) {
                 return false;
             }
@@ -85,6 +88,22 @@ final class ContainerAreaRules
             fn (array $good) => trim((string) preg_replace('/[\s|]+/u', ' ', $good['name'])).' | '.$good['hs_code'],
             $goods
         ));
+    }
+
+    /**
+     * Mercadería completa: al menos 5 productos con nombre y HS Code de 6 dígitos.
+     *
+     * @param  array<int, array{name: string, hs_code: string|null}>  $goods
+     */
+    public static function goodsComplete(array $goods): bool
+    {
+        foreach ($goods as $good) {
+            if (trim($good['name']) === '' || !preg_match('/^\d{6}$/', str_replace('.', '', (string) $good['hs_code']))) {
+                return false;
+            }
+        }
+
+        return count($goods) >= self::BL_PRODUCTS;
     }
 
     /**

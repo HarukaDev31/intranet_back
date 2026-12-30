@@ -48,6 +48,11 @@ class ChinaBlDraftReaderTest extends TestCase
             {
             }
 
+            public function extractBlNumber(string $filePath, string $mimeType): array
+            {
+                return ['success' => true, 'data' => ['bl_number' => $this->answer], 'error' => null];
+            }
+
             public function analyzeTextAsJson($prompt, $maxOutputTokens = 2048, $temperature = 0.2, $responseSchema = null)
             {
                 $this->calls++;
@@ -93,5 +98,22 @@ class ChinaBlDraftReaderTest extends TestCase
 
         $this->assertSame('ABC-12345', $number);
         $this->assertSame(1, $gemini->calls);
+    }
+
+    public function test_lee_el_numero_de_un_word_y_de_un_pdf()
+    {
+        $path = tempnam(sys_get_temp_dir(), 'bl').'.docx';
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::CREATE);
+        $zip->addFromString('word/document.xml', '<w:document><w:p><w:r><w:t>SHIPPER</w:t></w:r></w:p><w:p><w:t>B/L NO.</w:t></w:p><w:p><w:t>MEDUQ1234567</w:t></w:p></w:document>');
+        $zip->close();
+        $this->files[] = $path;
+        $gemini = $this->gemini('cosu-998877');
+        $reader = new ChinaBlDraftReader($gemini);
+
+        $this->assertSame('MEDUQ1234567', $reader->blNumber(new UploadedFile($path, 'BL.docx', null, null, true)));
+        $this->assertSame(0, $gemini->calls);
+        $this->assertSame('COSU-998877', $reader->blNumber(UploadedFile::fake()->create('BL.pdf', 2, 'application/pdf')));
+        $this->assertNull($reader->blNumber(UploadedFile::fake()->create('BL.doc', 2)));
     }
 }

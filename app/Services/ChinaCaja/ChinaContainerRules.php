@@ -25,24 +25,45 @@ class ChinaContainerRules
         'shipping_line' => 'Línea', 'free_days' => 'Sobrestadía',
     ];
 
+    /** CFG-26-0074: en Pro Business cuenta el puerto y no el tipo, que siempre tiene un valor inicial. */
+    public const HOUSE_PORT = 'Callao';
+
+    /**
+     * Datos de la reserva que se completan. `house` = consolidado de Pro Business.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    public static function reservationFields(array $data): array
+    {
+        $fields = self::RESERVATION;
+        if (!empty($data['house'])) {
+            unset($fields['container_type']);
+            $fields['destination_port'] = 'Puerto destino';
+        }
+
+        return $fields;
+    }
+
     /**
      * @param  array<string, mixed>  $data  datos de la reserva; `own_reservation` = China ya escribió alguno (los heredados de Documentación no desbloquean);
-     *                                     `reservation_open` = se abrió a mano antes de los 60 CBM
+     *                                     `reservation_open` = se abrió a mano antes de los 60 CBM; `requested_type` = Ventas ya la solicitó
      * @return array<string, mixed>
      */
     public static function progress(array $data, float $cbm, bool $closed, bool $hasOperation, CarbonImmutable $today, ?float $unlockCbm = null): array
     {
         $limite = $unlockCbm !== null && $unlockCbm > 0 ? $unlockCbm : self::CBM_TO_UNLOCK;
         $has = fn (string $key): bool => trim((string) ($data[$key] ?? '')) !== '' && ($key !== 'freight_usd' || (float) $data[$key] > 0);
-        $missing = array_values(array_filter(self::RESERVATION, fn (string $key) => !$has($key), ARRAY_FILTER_USE_KEY));
-        $firstLocked = $cbm < $limite && empty($data['own_reservation']) && empty($data['reservation_open']);
-        $first = $firstLocked ? 0 : count(self::RESERVATION) - count($missing);
+        $fields = self::reservationFields($data);
+        $missing = array_values(array_filter($fields, fn (string $key) => !$has($key), ARRAY_FILTER_USE_KEY));
+        $firstLocked = $cbm < $limite && empty($data['own_reservation']) && empty($data['reservation_open']) && empty($data['requested_type']);
+        $first = $firstLocked ? 0 : count($fields) - count($missing);
         $second = count(array_filter([!empty($data['list_updated']), $has('bl_consignee'), $has('bl_description')]));
         $third = count(array_filter([$hasOperation, $has('bl_draft_path'), $has('bl_number')]));
 
         $activates = $has('filling_on') ? CarbonImmutable::parse((string) $data['filling_on'])->subDays(2) : null;
         $stages = [
-            ['number' => 1, 'title' => 'Reserva de contenedor', 'done' => $first, 'total' => count(self::RESERVATION),
+            ['number' => 1, 'title' => 'Reserva de contenedor', 'done' => $first, 'total' => count($fields),
                 'locked' => $firstLocked, 'lock_message' => 'Bloqueada hasta '.rtrim(rtrim(number_format($limite, 2, '.', ''), '0'), '.').' CBM'],
             ['number' => 2, 'title' => 'Días antes del llenado', 'done' => $second, 'total' => 3,
                 'locked' => $second === 0 && ($activates === null || $today->lt($activates)),
@@ -64,7 +85,7 @@ class ChinaContainerRules
 
         return [
             'stages' => $stages, 'percent' => (int) round($done / $total * 100), 'current' => $current,
-            'complete' => $done === $total, 'missing_reservation' => $firstLocked ? array_values(self::RESERVATION) : $missing,
+            'complete' => $done === $total, 'missing_reservation' => $firstLocked ? array_values($fields) : $missing,
         ];
     }
 

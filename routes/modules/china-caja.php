@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Route;
 // CFG-26-0074: Etapas para Ventas (Cotizador) e Importaciones (Coordinación).
 Route::group(['prefix' => 'etapas-contenedor', 'middleware' => 'jwt.auth'], function () {
     Route::get('/', [ContainerAreaController::class, 'index']);
+    Route::get('pendientes', [ContainerAreaController::class, 'pending']);
+    Route::post('{id}/aviso-visto', [ContainerAreaController::class, 'seeTypeChange'])->whereNumber('id');
     Route::post('{id}/reserva', [ContainerAreaController::class, 'requestReservation'])->whereNumber('id');
     Route::post('{id}/bl', [ContainerAreaController::class, 'saveBl'])->whereNumber('id');
     Route::post('{id}/informe', [ContainerAreaController::class, 'saveReport'])->whereNumber('id');

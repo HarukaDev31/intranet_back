@@ -24,7 +24,7 @@ class ContainerAreaService
 
     private const DEFAULT_TAX_ID = '20612452432';
 
-    private const TIMEZONE = 'America/Lima';
+    private const TIMEZONE = BusinessHours::TIMEZONE;
 
     public function __construct(private readonly ChinaContainerService $china)
     {
@@ -115,6 +115,36 @@ class ContainerAreaService
     }
 
     /**
+     * Ventas abrió el consolidado: el aviso de que China reservó otro tipo ya no se muestra en Inicio.
+     *
+     * @param  array{id: int, area: string, organization_ids: array<int, int>}  $actor
+     * @return array<string, mixed>
+     */
+    public function seeTypeChange(int $id, array $actor): array
+    {
+        return $this->change($id, $actor, fn (array $row) => ['seen_type' => $row['reservation']['container_type']]);
+    }
+
+    /** Anota cuándo cada consolidado llegó al 80% en Loaded. Una vez activado no se vuelve a bloquear. */
+    public function activateReports(): int
+    {
+        $ids = array_map(fn (Contenedor $container) => (int) $container->id, $this->query([Usuario::ID_ORGANIZACION_ADMIN])->get(['id'])->all());
+        $done = ChinaContainerStage::query()->whereIn('container_id', $ids)
+            ->where(fn (Builder $query) => $query->whereNotNull('filling_report_active_at')->orWhereNotNull('filling_report_path'))
+            ->pluck('container_id')->map(fn ($id) => (int) $id)->all();
+        $activated = 0;
+        foreach ($this->chinaCbm(array_values(array_diff($ids, $done))) as $id => $cargo) {
+            if (ContainerAreaRules::loadedPercent($cargo['loaded'], $cargo['total']) < ContainerAreaRules::REPORT_LOADED_PERCENT) {
+                continue;
+            }
+            $stage = ChinaContainerStage::query()->firstOrCreate(['container_id' => $id]);
+            $activated += ChinaContainerStage::query()->whereKey($stage->getKey())->whereNull('filling_report_active_at')->update(['filling_report_active_at' => now()]);
+        }
+
+        return $activated;
+    }
+
+    /**
      * Relee la fila con el registro bloqueado: Ventas, Importaciones y China escriben sobre el mismo.
      *
      * @param  array{id: int, area: string, organization_ids: array<int, int>}  $actor
@@ -194,8 +224,12 @@ class ContainerAreaService
         $hasDraft = $data['bl_draft_path'] !== null;
         $reportPath = $stage->filling_report_path ?? null;
         $loaded = ContainerAreaRules::loadedPercent($cargo['loaded'], $cargo['total']);
-        // Con el informe ya subido se puede reemplazar aunque el % baje.
-        $reportActive = $loaded >= ContainerAreaRules::REPORT_LOADED_PERCENT || $reportPath !== null;
+        // Una vez activado no se vuelve a bloquear aunque el % baje.
+        $activeAt = $stage->filling_report_active_at ?? null;
+        $reportActive = $loaded >= ContainerAreaRules::REPORT_LOADED_PERCENT || $activeAt !== null || $reportPath !== null;
+        $dueAt = $activeAt === null || $reportPath !== null ? null
+            : BusinessHours::deadline(CarbonImmutable::parse((string) $activeAt), (int) config('etapas_contenedor.informe_horas_habiles', 48));
+        $changed = $confirmed && $requested !== null && $requested !== $data['container_type'];
         $type = $data['container_type'] ?: ($requested ?: ($container->tipo_contenedor ?: ContainerAreaRules::DEFAULT_TYPE));
         $own = (int) $container->organizacion_id === Usuario::ID_ORGANIZACION_ADMIN;
         $blLock = match (true) {
@@ -210,6 +244,7 @@ class ContainerAreaService
             'id' => (int) $container->id,
             'label' => 'Consolidado #'.$container->cargaConParte().($container->f_inicio ? '-'.date('Y', (int) strtotime((string) $container->f_inicio)) : ''),
             'closing_on' => $closingOn,
+            'closed' => $container->estado_china === Contenedor::CONTEDOR_CERRADO,
             'sold_cbm' => round($sold, 2),
             'container' => ContainerAreaRules::capacity($type, ContenedorCubicaje::cbmDeTipo($type) ?? ContenedorCubicaje::maximo($container), $sold),
             'capacities' => ContainerAreaRules::capacities($sold),
@@ -221,10 +256,11 @@ class ContainerAreaService
                 'confirmed' => $confirmed,
                 'requested_type' => $requested,
                 // Manda el tipo de China; el aviso queda mientras no coincida con lo solicitado.
-                'changed_by_china' => $confirmed && $requested !== null && $requested !== $data['container_type'],
+                'changed_by_china' => $changed,
+                'change_seen' => !$changed || ($stage->seen_type ?? null) === $data['container_type'],
                 'container_type' => $data['container_type'], 'shipper' => $data['shipper'], 'freight_usd' => $data['freight_usd'],
                 'filling_on' => $data['filling_on'], 'sailing_on' => $data['sailing_on'], 'arrival_on' => $data['arrival_on'],
-                'shipping_line' => $data['shipping_line'], 'free_days' => $data['free_days'],
+                'shipping_line' => $data['shipping_line'], 'destination_port' => $data['destination_port'], 'free_days' => $data['free_days'],
             ],
             'bl' => [
                 'registered' => $registered, 'locked' => $blLock !== null, 'lock_message' => $blLock,
@@ -235,6 +271,7 @@ class ContainerAreaService
             'documents' => [
                 'bl_number' => $data['bl_number'], 'bl_draft_name' => $data['bl_draft_name'], 'bl_draft_url' => $this->china->url($data['bl_draft_path']),
                 'report_active' => $reportActive, 'loaded_percent' => $loaded,
+                'report_due_at' => $dueAt?->toIso8601String(), 'report_overdue' => $dueAt !== null && $dueAt->isPast(),
                 'report_name' => $stage->filling_report_name ?? null, 'report_url' => $this->china->url($reportPath),
             ],
         ];

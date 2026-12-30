@@ -102,7 +102,9 @@ class ChinaCajaTest extends TestCase
         $id = $this->container('COMPLETADO');
         $this->assertFails(fn () => $this->containers()->update($id, ['bl_description' => 'A | 870891'], [], self::ACTOR), 'Importaciones aún no registra');
         DB::table('china_container_stages')->updateOrInsert(['container_id' => $id], ['bl_description' => 'A | 870891']);
-        $this->assertSame('B | 870891', $this->containers()->update($id, ['bl_description' => 'B | 870891'], [], self::ACTOR)['data']['bl_description']);
+        $five = implode("\n", array_map(fn (int $n) => 'B '.$n.' | 870891', range(1, 5)));
+        $this->assertFails(fn () => $this->containers()->update($id, ['bl_description' => 'B | 870891'], [], self::ACTOR), '5 productos');
+        $this->assertSame($five, $this->containers()->update($id, ['bl_description' => $five], [], self::ACTOR)['data']['bl_description']);
 
         DB::table('china_container_stages')->where('container_id', $id)->update(['bl_draft_path' => 'x.xlsx']);
         $this->assertFails(fn () => $this->containers()->update($id, ['bl_description' => 'C | 870891'], [], self::ACTOR), 'ya no se editan');
@@ -112,6 +114,15 @@ class ChinaCajaTest extends TestCase
         DB::table('carga_consolidada_contenedor')->where('id', $partner)->update(['organizacion_id' => 2]);
         $row = $this->containers()->update($partner, ['bl_description' => 'A | 870891'], [], ['id' => 9, 'name' => 'Armando', 'organization_ids' => [1, 2]]);
         $this->assertSame('A | 870891', $row['data']['bl_description']);
+    }
+
+    public function test_la_solicitud_de_ventas_abre_la_reserva_y_el_tipo_queda_por_defecto(): void
+    {
+        $id = $this->container('RECIBIENDO');
+        DB::table('china_container_stages')->updateOrInsert(['container_id' => $id], ['requested_type' => '20 GP']);
+        $row = $this->containers()->update($id, ['shipper' => 'SHI-XUA'], [], self::ACTOR);
+        $stage = $row['progress']['stages'][0];
+        $this->assertSame(['20 GP', false, 2, 8, 'Callao'], [$row['data']['container_type'], $stage['locked'], $stage['done'], $stage['total'], $row['data']['destination_port']]);
     }
 
     public function test_el_flete_vence_7_dias_antes_se_paga_una_vez_y_sale_de_pendientes(): void
@@ -374,5 +385,6 @@ class ChinaCajaTest extends TestCase
         (require database_path('migrations/2026_11_24_100000_create_china_cash_and_container_tables.php'))->up();
         (require database_path('migrations/2026_12_01_100000_add_reservation_open_to_china_container_stages.php'))->up();
         (require database_path('migrations/2026_12_29_180000_add_area_stages_to_china_container_stages.php'))->up();
+        (require database_path('migrations/2026_12_29_220000_add_report_deadline_to_china_container_stages.php'))->up();
     }
 }
